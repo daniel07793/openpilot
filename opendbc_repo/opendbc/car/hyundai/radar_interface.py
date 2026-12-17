@@ -31,6 +31,10 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
     if self.rcp is None:
       self.initialize_radar_ext(self.trigger_msg)
 
+  def update(self, can_strings):
+    self.update_ego_speed(can_strings)
+    return super().update(can_strings)
+
   def _update(self, rcp, updated_messages):
     ret = structs.RadarData()
     if not rcp.can_valid:

@@ -3,11 +3,11 @@ import unittest
 from opendbc.testing import parameterized
 
 from opendbc.can import CANPacker
-from opendbc.car import CanData, gen_empty_fingerprint, structs
+from opendbc.car import Bus, CanData, gen_empty_fingerprint, structs
 from opendbc.car.car_helpers import interfaces
-from opendbc.car.hyundai.values import CAR, HyundaiFlags
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import LAYOUT_210, LAYOUT_3A5, radar_lat_sign
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import LAYOUT_210, LAYOUT_238, LAYOUT_3A5, OBJECT_LIST_MAX_JUMP, radar_lat_sign
 
 ESCC_CARS = [
   (CAR.HYUNDAI_ELANTRA_2021, ESCC_MSG),
@@ -243,3 +243,106 @@ class TestRadarTracks(unittest.TestCase):
     self.assertEqual(len(cycle(0.25, coasted).points), 1)
     self.assertEqual(len(cycle(0.3, 0).points), 0)
     self.assertNotIn(cycle(0.35, measured).points[0].trackId, track_ids)
+
+
+class TestObjectList(unittest.TestCase):
+  # radar SCC on classic CAN: ten objects on bus 1, each with its own id and its speed over ground
+  CAR_NAME = CAR.HYUNDAI_CUSTIN_1ST_GEN
+
+  @staticmethod
+  def _setup(fingerprint, alpha_long=False):
+    CarInterface = interfaces[TestObjectList.CAR_NAME]
+    CP = CarInterface.get_params(TestObjectList.CAR_NAME, fingerprint, [], alpha_long, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, TestObjectList.CAR_NAME, fingerprint, [], alpha_long, False, False)
+    return CarInterface.RadarInterface(CP, CP_SP), CP
+
+  def test_detection(self):
+    # the side LAT_DIST is positive on is fixed by the layout, so no radar FW is needed
+    for alpha_long in (False, True):
+      RD, CP = self._setup(_radar_tracks_fingerprint(LAYOUT_238), alpha_long)
+      self.assertFalse(CP.radarUnavailable)
+      self.assertTrue(RD.use_radar_tracks)
+      self.assertEqual(RD.trigger_msg, 0x253)
+
+  def test_no_detection(self):
+    for fingerprint in (gen_empty_fingerprint(), _radar_tracks_fingerprint(LAYOUT_238, size=4)):
+      RD, _ = self._setup(fingerprint)
+      self.assertFalse(RD.use_radar_tracks)
+
+    # the list is only read on the car it was decoded on
+    fingerprint = _radar_tracks_fingerprint(LAYOUT_238)
+    CarInterface = interfaces[CAR.HYUNDAI_SANTA_FE]
+    CP = CarInterface.get_params(CAR.HYUNDAI_SANTA_FE, fingerprint, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.HYUNDAI_SANTA_FE, fingerprint, [], False, False, False)
+    self.assertFalse(CarInterface.RadarInterface(CP, CP_SP).use_radar_tracks)
+
+  def test_real_frame(self):
+    # HYUNDAI_CUSTIN_1ST_GEN 2025: a car ahead in the lane to the right, at 47 km/h over ground
+    RD, _ = self._setup(_radar_tracks_fingerprint(LAYOUT_238))
+    RD.rcp.update([(0, [(0x238, bytes.fromhex("1e92817b8d3e1248"), 1)])])
+    msg = RD.rcp.vl["RADAR_TRACK_238"]
+    self.assertAlmostEqual(msg['LONG_DIST'], 48.9, places=2)
+    self.assertAlmostEqual(msg['LAT_DIST'], 1.15, places=2)
+    self.assertAlmostEqual(msg['ABS_SPEED'], 12.95, places=2)
+    self.assertEqual(msg['TRACK_ID'], 36)
+
+  def test_objects(self):
+    RD, _ = self._setup(_radar_tracks_fingerprint(LAYOUT_238))
+    radar_packer = CANPacker(LAYOUT_238.dbc)
+    pt_packer = CANPacker(DBC[self.CAR_NAME][Bus.pt])
+    t = 0.0
+
+    def cycle(objects, kph=72.0):
+      # objects: slot -> (TRACK_ID, LONG_DIST), all 1.5 m to the right at 18 m/s over ground
+      nonlocal t
+      t += 0.03
+      msgs = []
+      if kph is not None:
+        msgs.append(pt_packer.make_can_msg("WHL_SPD11", 0, {f"WHL_SPD_{w}": kph for w in ("FL", "FR", "RL", "RR")}))
+      for slot, addr in enumerate(LAYOUT_238.addrs):
+        values = {}
+        if slot in objects:
+          values = {"TRACK_ID": objects[slot][0], "LONG_DIST": objects[slot][1], "LAT_DIST": 1.5, "ABS_SPEED": 18.0}
+        msgs.append(radar_packer.make_can_msg(f"RADAR_TRACK_{addr:x}", 1, values))
+      return RD.update([(int(t * 1e9), msgs)])
+
+    track_ids = set()
+    for i in range(5):
+      rr = cycle({3: (36, 30.0 - 0.05 * i)})
+      self.assertFalse(rr.errors.canError)
+      self.assertEqual(len(rr.points), 1)
+      pt = rr.points[0]
+      self.assertAlmostEqual(pt.dRel, 30.0 - 0.05 * i, places=2)
+      self.assertAlmostEqual(pt.yRel, -1.5, places=2)
+      self.assertAlmostEqual(pt.vRel, -2.0, places=2)
+      track_ids.add(pt.trackId)
+    self.assertEqual(len(track_ids), 1)
+
+    # the radar re-sorts its list: the same object in another slot is the same track
+    rr = cycle({0: (12, 80.0), 4: (36, 29.75)})
+    self.assertEqual(len(rr.points), 2)
+    self.assertIn(next(p.trackId for p in rr.points if p.dRel < 50), track_ids)
+
+    # vRel follows the ego speed
+    rr = cycle({4: (36, 29.7)}, kph=36.0)
+    self.assertEqual(len(rr.points), 1)
+    self.assertAlmostEqual(rr.points[0].vRel, 8.0, places=2)
+    self.assertIn(rr.points[0].trackId, track_ids)
+
+    # an id the radar hands to another object is a new track
+    rr = cycle({4: (36, 29.7 + OBJECT_LIST_MAX_JUMP + 1)})
+    self.assertNotIn(rr.points[0].trackId, track_ids)
+    track_ids.add(rr.points[0].trackId)
+
+    self.assertEqual(len(cycle({}).points), 0)
+    self.assertNotIn(cycle({4: (36, 29.7)}).points[0].trackId, track_ids)
+
+  def test_no_ego_speed(self):
+    # without wheel speeds there is no vRel to give
+    RD, _ = self._setup(_radar_tracks_fingerprint(LAYOUT_238))
+    packer = CANPacker(LAYOUT_238.dbc)
+    for i in range(5):
+      msgs = [packer.make_can_msg(f"RADAR_TRACK_{addr:x}", 1, {"TRACK_ID": 36, "LONG_DIST": 30.0} if addr == 0x238 else {}) for addr in LAYOUT_238.addrs]
+      rr = RD.update([(int((i + 1) * 0.03e9), msgs)])
+      self.assertTrue(rr.errors.canError)
+      self.assertEqual(len(rr.points), 0)

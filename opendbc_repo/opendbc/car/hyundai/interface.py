@@ -254,6 +254,13 @@ class CarInterface(CarInterfaceBase):
       if all(fingerprint[CAN.ACAN].get(addr) == layout.size for addr in layout.addrs):
         ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
 
+    # radar SCC on classic CAN: the object list on bus 1 keeps coming when the radar is disabled for longitudinal
+    if not stock_cp.flags & HyundaiFlags.CANFD and candidate in RADAR_TRACK_LAYOUTS:
+      layout = RADAR_TRACK_LAYOUTS[candidate]
+      if all(fingerprint[1].get(addr) == layout.size for addr in layout.addrs):
+        ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
+        stock_cp.radarUnavailable = False
+
     return ret
 
   @staticmethod
