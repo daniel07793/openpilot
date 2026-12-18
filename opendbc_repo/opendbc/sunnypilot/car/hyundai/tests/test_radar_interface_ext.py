@@ -301,13 +301,13 @@ class TestObjectList(unittest.TestCase):
     # the radar re-sorts its list: the same object in another slot is the same track
     rr = cycle({0: (12, 80.0), 4: (36, 29.75)})
     self.assertEqual(len(rr.points), 2)
-    self.assertIn(next(p.trackId for p in rr.points if p.dRel < 50), track_ids)
+    self.assertTrue(next(p.trackId for p in rr.points if p.dRel < 50) in track_ids)
 
     # vRel follows the ego speed
     rr = cycle({4: (36, 29.7)}, kph=36.0)
     self.assertEqual(len(rr.points), 1)
     self.assertAlmostEqual(rr.points[0].vRel, 8.0, places=2)
-    self.assertIn(rr.points[0].trackId, track_ids)
+    self.assertTrue(rr.points[0].trackId in track_ids)
 
     # an id the radar hands to another object is a new track
     rr = cycle({4: (36, 29.7 + OBJECT_LIST_MAX_JUMP + 1)})

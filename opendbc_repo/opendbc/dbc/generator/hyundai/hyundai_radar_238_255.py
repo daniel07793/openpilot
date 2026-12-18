@@ -60,7 +60,7 @@ RADAR_238_255_B_SIGNAL_COMMENTS = (
   ("LEFT_EDGE_ANGLE", "Azimuth of the object's left edge, see RIGHT_EDGE_ANGLE."),
   ("NEW_SIGNAL_3", "Unknown motion-related category: 1 on 97 percent of objects moving in the ego direction, 2 and 0 mostly on standing ones."),
   ("ORIENTATION_ANGLE", _comment(
-    "Likely the object's heading relative to ego, raw: centred on 1117 with 90 percent of moving objects within 20 counts.",
+    "Likely the object's heading relative to ego, raw: centered on 1117 with 90 percent of moving objects within 20 counts.",
     "Where lateral over longitudinal speed gives a heading beyond 3 deg it follows it at about 0.17 deg per count",
     "(correlation 0.58). 2232 and 0 are rare special values.",
   )),
