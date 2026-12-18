@@ -117,26 +117,27 @@ class TestLeadDataCarController(unittest.TestCase):
         ctrl.update_lead_data(make_carcontrolsp(leadDistance=dist, leadRelSpeed=rel_speed), v_ego, CC)
       return ctrl.lead_data.object_rel_gap
 
-    self.assertEqual(run(40.0, 0.0), 1)  # 1.25 s * 20 m/s + 6 m = 31 m
-    self.assertEqual(run(30.0, 0.0), 2)
-    self.assertEqual(run(33.0, 0.0), 2)  # a followed lead is kept to 1.3 * 31 m = 40.3 m
-    self.assertEqual(run(41.0, 0.0), 1)
-    self.assertEqual(run(33.0, 0.0), 1)
-    self.assertEqual(run(33.0, 0.0, bars=2), 2)  # 1.45 s: 35 m
-    self.assertEqual(run(33.0, 0.0, bars=3), 2)
+    self.assertEqual(run(40.0, 0.0), 1)  # 1.0 s * 20 m/s + 6 m = 26 m
+    self.assertEqual(run(25.0, 0.0), 2)
+    self.assertEqual(run(30.0, 0.0), 2)  # a followed lead is kept to 1.3 * 26 m = 33.8 m
+    self.assertEqual(run(35.0, 0.0), 1)
+    self.assertEqual(run(30.0, 0.0), 1)
+    self.assertEqual(run(30.0, 0.0, bars=2), 2)  # 1.25 s: 31 m
+    self.assertEqual(run(40.0, 0.0, bars=3), 2)  # 1.45 s: 35 m, kept to 45.5 m
+    self.assertEqual(run(50.0, 0.0, bars=3), 1)
     self.assertEqual(run(60.0, -5.0), 2)  # closing at 5 m/s adds (20^2 - 15^2) / 5 = 35 m
     self.assertEqual(run(60.0, 5.0), 1)  # a lead pulling away adds nothing
-    self.assertEqual(run(30.0, 0.0, override=True), 1)
-    self.assertEqual(run(30.0, 0.0, enabled=False), 1)
+    self.assertEqual(run(25.0, 0.0, override=True), 1)
+    self.assertEqual(run(25.0, 0.0, enabled=False), 1)
     self.assertEqual(run(0.0, 0.0), 0)
 
     # the driver on the gas drops it at once
-    self.assertEqual(run(30.0, 0.0), 2)
+    self.assertEqual(run(25.0, 0.0), 2)
     CC = structs.CarControl()
     CC.enabled = True
     CC.cruiseControl.override = True
     CC.hudControl.leadDistanceBars = 1
-    ctrl.update_lead_data(make_carcontrolsp(leadDistance=30.0), 20.0, CC)
+    ctrl.update_lead_data(make_carcontrolsp(leadDistance=25.0), 20.0, CC)
     self.assertEqual(ctrl.lead_data.object_rel_gap, 1)
 
     # one frame inside the gap does not flip it
@@ -144,7 +145,7 @@ class TestLeadDataCarController(unittest.TestCase):
     CC = structs.CarControl()
     CC.enabled = True
     CC.hudControl.leadDistanceBars = 1
-    ctrl.update_lead_data(make_carcontrolsp(leadDistance=30.0), 20.0, CC)
+    ctrl.update_lead_data(make_carcontrolsp(leadDistance=25.0), 20.0, CC)
     self.assertEqual(ctrl.lead_data.object_rel_gap, 1)
 
     # every other classic CAN platform keeps the closing-speed rule
@@ -203,8 +204,8 @@ class TestLeadDataCarController(unittest.TestCase):
 class TestCameraSccLeadHud(unittest.TestCase):
   def test_desired_follow_distance_matches_long_mpc(self):
     from opendbc.sunnypilot.car.hyundai.lead_data_ext import desired_follow_distance
-    self.assertAlmostEqual(desired_follow_distance(20.0, 2), 1.45 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.25 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 2), 1.25 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.0 * 20 + 6.0)
     self.assertAlmostEqual(desired_follow_distance(20.0, 3), 1.45 * 20 + 6.0)
     self.assertAlmostEqual(desired_follow_distance(0.0, 2), 6.0)
     self.assertEqual(desired_follow_distance(200.0, 2), 204.6)
@@ -233,15 +234,15 @@ class TestCameraSccLeadHud(unittest.TestCase):
 
     self.assertEqual(step(False, 2), 204.6)
     # shows and hides at once
-    self.assertAlmostEqual(step(True, 2), 35.0)
-    self.assertEqual(step(False, 2), 204.6)
-    self.assertAlmostEqual(step(True, 2), 35.0)
-    # 1.45 -> 1.25 s at 20 m/s: 4 m at 60 m/s
+    self.assertAlmostEqual(step(True, 3), 35.0)
+    self.assertEqual(step(False, 3), 204.6)
+    self.assertAlmostEqual(step(True, 3), 35.0)
+    # 1.45 -> 1.0 s at 20 m/s: 9 m at 60 m/s
     step_m = TARGET_DISTANCE_RATE * DT_CTRL
     self.assertAlmostEqual(step(True, 1), 35.0 - step_m)
-    for _ in range(10):
+    for _ in range(20):
       step(True, 1)
-    self.assertAlmostEqual(ctrl.target_distance, 31.0)
+    self.assertAlmostEqual(ctrl.target_distance, 26.0)
 
   def test_camera_scc_acc_control(self):
     from opendbc.can import CANPacker, CANParser

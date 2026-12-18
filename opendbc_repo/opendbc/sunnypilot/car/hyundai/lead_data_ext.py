@@ -14,7 +14,7 @@ LEAD_FILTER_RC = 0.5  # s
 
 # openpilot long_mpc: STOP_DISTANCE, get_T_FOLLOW by leadDistanceBars (personality + 1)
 STOP_DISTANCE = 6.0  # m
-T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.45}  # s
+T_FOLLOW = {1: 1.0, 2: 1.25, 3: 1.45}  # s
 # the camera's own SCC_CONTROL moves the line 1.2 m per 20 ms frame on a gap change
 TARGET_DISTANCE_RATE = 60.0  # m/s
 
