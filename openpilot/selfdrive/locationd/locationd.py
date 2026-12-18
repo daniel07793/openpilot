@@ -48,6 +48,9 @@ CAM_ODO_RECOVERY_SPEED_ERR_FACTOR = 0.5  # of the car speed, matches within
 CAM_ODO_RECOVERY_SPEED_ERR_MIN = 1.0  # m/s
 CAM_ODO_RECOVERY_FRAMES = 10  # matching frames in a row to trust it again
 CAM_ODO_DISTRUST_MAX_FRAMES = 200  # 10 s
+# Dropouts of a few frames are common in the dark and in rain. The filter rides through them on the IMU, so only a
+# lasting one is reported.
+CAM_ODO_DISTRUST_ALERT_FRAMES = 60  # 3 s
 
 
 def calculate_invalid_input_decay(invalid_limit, recovery_time, frequency):
@@ -304,7 +307,7 @@ class LocationEstimator:
     std_spike = (new_mean / old_mean) > 4.0 and new_mean > 7.0
 
     deviceMotion.inputsOK = inputs_valid
-    deviceMotion.posenetOK = not (std_spike or self.camodo_distrusted) or self.car_speed <= 5.0
+    deviceMotion.posenetOK = not (std_spike or self.camodo_distrusted_frames > CAM_ODO_DISTRUST_ALERT_FRAMES) or self.car_speed <= 5.0
     deviceMotion.sensorsOK = sensors_valid
     deviceMotion.timestamp = int(np.nan_to_num(self.kf.t) * 1e9)
 
