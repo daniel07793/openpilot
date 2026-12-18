@@ -44,14 +44,16 @@ def is_following_lead(v_ego: float, set_speed: float, lead_distance_bars: int, l
 # The radar switches to 2 as it starts to slow for the lead, which is where the MPC's gap with its lead-speed term is reached.
 # Checked against stock SCC and against the planner's lead source with openpilot longitudinal
 COMFORT_BRAKE = 2.5  # m/s^2, openpilot long_mpc
+# a followed lead goes back to seen past this multiple of that gap: the planner still holds speed for a lead it is closing on slowly
+OBJ_DIST_STAT_RELEASE = 1.3
 OBJ_DIST_STAT_PLATFORMS = {
   CAR.HYUNDAI_CUSTIN_1ST_GEN,
 }
 
 
-def is_inside_follow_distance(v_ego: float, lead_distance_bars: int, lead_distance: float, lead_rel_speed: float) -> bool:
+def is_inside_follow_distance(v_ego: float, lead_distance_bars: int, lead_distance: float, lead_rel_speed: float, margin: float = 1.0) -> bool:
   v_lead = max(v_ego + lead_rel_speed, 0.0)
-  return lead_distance < desired_follow_distance(v_ego, lead_distance_bars) + max(v_ego ** 2 - v_lead ** 2, 0.0) / (2 * COMFORT_BRAKE)
+  return lead_distance < margin * (desired_follow_distance(v_ego, lead_distance_bars) + max(v_ego ** 2 - v_lead ** 2, 0.0) / (2 * COMFORT_BRAKE))
 
 
 # 2 followed, 1 seen, 0 none
@@ -107,7 +109,7 @@ class CanLeadData(LeadData):
 class CanFollowLeadData(CanLeadData):
   @property
   def object_rel_gap(self) -> int:
-    return 0 if self.lead_distance == 0 else 2 if self.lead_following else 1
+    return 0 if not self.lead_visible or self.lead_distance == 0 else 2 if self.lead_following else 1
 
 
 class CanFdLeadData(LeadData):
@@ -199,21 +201,26 @@ class LeadDataCarController:
     self.lead_one = CC_SP.leadOne
     self.lead_two = CC_SP.leadTwo
 
-    self.lead_distance = self.lead_one.dRel
-    self.lead_rel_speed = self.lead_one.vRel
     self._update_lead_visible_hysteresis(self.lead_one.status)
-    self._update_object_gap(self.lead_distance, v_ego)
+    # a lead that drops out for a moment stays on the radar SCC cluster where it was, for as long as lead_visible keeps it
+    if self.lead_one.status or not (self.obj_dist_stat_follow and self.lead_visible):
+      self.lead_distance = self.lead_one.dRel
+      self.lead_rel_speed = self.lead_one.vRel
+    self._update_object_gap(self.lead_one.dRel, v_ego)
     if CC is not None and self.lead_distance_smooth:
       following = is_following_lead(v_ego, CC.hudControl.setSpeed, CC.hudControl.leadDistanceBars, self.lead_distance)
       self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
                                                                        self.LEAD_HYSTERESIS_FRAMES)
       self._update_target_distance(CC.enabled, v_ego, CC.hudControl.leadDistanceBars)
     elif CC is not None and self.obj_dist_stat_follow:
-      following = is_inside_follow_distance(v_ego, CC.hudControl.leadDistanceBars, self.lead_distance, self.lead_rel_speed)
-      self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
-                                                                       self.LEAD_HYSTERESIS_FRAMES)
-      if not CC.enabled or CC.cruiseControl.override:
+      # judged from a lead's first frame, so it comes on in the right state once lead_visible shows it
+      if not (self.lead_one.status or self.lead_visible) or not CC.enabled or CC.cruiseControl.override:
         self.lead_following, self.following_counter = False, 0  # only seen while the driver is on the gas, as the radar does
+      else:
+        following = is_inside_follow_distance(v_ego, CC.hudControl.leadDistanceBars, self.lead_distance, self.lead_rel_speed,
+                                              OBJ_DIST_STAT_RELEASE if self.lead_following else 1.0)
+        self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
+                                                                         self.LEAD_HYSTERESIS_FRAMES)
 
     if not self.lead_visible:
       self.lead_distance_filter.initialized = False

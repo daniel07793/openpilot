@@ -119,6 +119,8 @@ class TestLeadDataCarController(unittest.TestCase):
 
     self.assertEqual(run(40.0, 0.0), 1)  # 1.25 s * 20 m/s + 6 m = 31 m
     self.assertEqual(run(30.0, 0.0), 2)
+    self.assertEqual(run(33.0, 0.0), 2)  # a followed lead is kept to 1.3 * 31 m = 40.3 m
+    self.assertEqual(run(41.0, 0.0), 1)
     self.assertEqual(run(33.0, 0.0), 1)
     self.assertEqual(run(33.0, 0.0, bars=2), 2)  # 1.45 s: 35 m
     self.assertEqual(run(33.0, 0.0, bars=3), 2)
@@ -138,7 +140,7 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertEqual(ctrl.lead_data.object_rel_gap, 1)
 
     # one frame inside the gap does not flip it
-    run(40.0, 0.0)
+    self.assertEqual(run(45.0, 0.0), 1)
     CC = structs.CarControl()
     CC.enabled = True
     CC.hudControl.leadDistanceBars = 1
@@ -151,6 +153,51 @@ class TestLeadDataCarController(unittest.TestCase):
       other.update_lead_data(make_carcontrolsp(leadDistance=30.0, leadRelSpeed=0.0), 20.0, CC)
     self.assertIsInstance(other.lead_data, CanLeadData)
     self.assertEqual(other.lead_data.object_rel_gap, 1)
+
+  def test_obj_dist_stat_steady(self):
+    CP = make_carparams()
+    CP.carFingerprint = CAR.HYUNDAI_CUSTIN_1ST_GEN
+    CC = structs.CarControl()
+    CC.enabled = True
+    CC.hudControl.leadDistanceBars = 1
+
+    def step(ctrl, n, dist=0.0, rel_speed=0.0, visible=True):
+      seen = []
+      for _ in range(n):
+        ctrl.update_lead_data(make_carcontrolsp(leadDistance=dist, leadRelSpeed=rel_speed, leadVisible=visible), 20.0, CC)
+        seen.append(ctrl.lead_data.object_rel_gap)
+      return seen
+
+    # a lead comes on in its own state: no flash of followed left over from the empty road before it
+    for dist, state in ((60.0, 1), (25.0, 2)):
+      ctrl = LeadDataCarController(CP)
+      step(ctrl, 3 * ctrl.LEAD_HYSTERESIS_FRAMES, visible=False)
+      seen = step(ctrl, 2 * ctrl.LEAD_HYSTERESIS_FRAMES, dist)
+      self.assertEqual(seen[:ctrl.LEAD_HYSTERESIS_FRAMES - 1], [0] * (ctrl.LEAD_HYSTERESIS_FRAMES - 1))
+      self.assertEqual(set(seen[ctrl.LEAD_HYSTERESIS_FRAMES - 1:]), {state})
+
+    # a lead shorter than the hysteresis is not shown at all
+    ctrl = LeadDataCarController(CP)
+    self.assertEqual(set(step(ctrl, ctrl.LEAD_HYSTERESIS_FRAMES - 1, 25.0) + step(ctrl, 2 * ctrl.LEAD_HYSTERESIS_FRAMES, visible=False)), {0})
+
+    # a followed lead that drops out for a moment stays where it was
+    ctrl = LeadDataCarController(CP)
+    step(ctrl, 2 * ctrl.LEAD_HYSTERESIS_FRAMES, 25.0, -1.0)
+    self.assertEqual(set(step(ctrl, ctrl.LEAD_HYSTERESIS_FRAMES - 1, visible=False)), {2})
+    self.assertEqual(ctrl.lead_data.lead_distance, 25.0)
+    self.assertEqual(ctrl.lead_data.lead_rel_speed, -1.0)
+    self.assertEqual(set(step(ctrl, ctrl.LEAD_HYSTERESIS_FRAMES, 25.0, -1.0)), {2})
+
+    # and is cleared once it is gone
+    self.assertEqual(step(ctrl, ctrl.LEAD_HYSTERESIS_FRAMES, visible=False)[-1], 0)
+    self.assertEqual(ctrl.lead_data.lead_distance, 0.0)
+    self.assertFalse(ctrl.lead_data.lead_following)
+
+    # other classic CAN platforms send the lead as it comes
+    other = LeadDataCarController(make_carparams())
+    step(other, 2 * other.LEAD_HYSTERESIS_FRAMES, 25.0)
+    step(other, 1, visible=False)
+    self.assertEqual(other.lead_data.lead_distance, 0.0)
 
 
 class TestCameraSccLeadHud(unittest.TestCase):
