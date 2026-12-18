@@ -14,7 +14,7 @@ LEAD_FILTER_RC = 0.5  # s
 
 # openpilot long_mpc: STOP_DISTANCE, get_T_FOLLOW by leadDistanceBars (personality + 1)
 STOP_DISTANCE = 6.0  # m
-T_FOLLOW = {1: 1.0, 2: 1.25, 3: 1.45}  # s
+T_FOLLOW = {1: 1.1, 2: 1.25, 3: 1.45}  # s
 # the camera's own SCC_CONTROL moves the line 1.2 m per 20 ms frame on a gap change
 TARGET_DISTANCE_RATE = 60.0  # m/s
 
@@ -44,8 +44,11 @@ def is_following_lead(v_ego: float, set_speed: float, lead_distance_bars: int, l
 # The radar switches to 2 as it starts to slow for the lead, which is where the MPC's gap with its lead-speed term is reached.
 # Checked against stock SCC and against the planner's lead source with openpilot longitudinal
 COMFORT_BRAKE = 2.5  # m/s^2, openpilot long_mpc
-# a followed lead goes back to seen past this multiple of that gap: the planner still holds speed for a lead it is closing on slowly
-OBJ_DIST_STAT_RELEASE = 1.3
+# The planner holds speed for a lead before that gap is reached, and settles on the gap itself when following: a lead is
+# followed from this multiple of the gap on, so one followed steadily stays solid
+OBJ_DIST_STAT_ENTER = 1.3
+# and goes back to seen past this multiple
+OBJ_DIST_STAT_RELEASE = 1.6
 OBJ_DIST_STAT_PLATFORMS = {
   CAR.HYUNDAI_CUSTIN_1ST_GEN,
 }
@@ -218,7 +221,7 @@ class LeadDataCarController:
         self.lead_following, self.following_counter = False, 0  # only seen while the driver is on the gas, as the radar does
       else:
         following = is_inside_follow_distance(v_ego, CC.hudControl.leadDistanceBars, self.lead_distance, self.lead_rel_speed,
-                                              OBJ_DIST_STAT_RELEASE if self.lead_following else 1.0)
+                                              OBJ_DIST_STAT_RELEASE if self.lead_following else OBJ_DIST_STAT_ENTER)
         self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
                                                                          self.LEAD_HYSTERESIS_FRAMES)
 

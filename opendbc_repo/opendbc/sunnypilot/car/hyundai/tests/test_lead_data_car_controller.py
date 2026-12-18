@@ -103,7 +103,7 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertTrue(is_following_lead(25.0, 25.5, 3, 45.0))
 
   def test_obj_dist_stat_follow(self):
-    # radar SCC cluster on the Custin: the lead is solid once it is inside the MPC's gap, greyed out before
+    # radar SCC cluster on the Custin: the lead is solid from a little before the MPC's gap on, grayed out before
     CP = make_carparams()
     CP.carFingerprint = CAR.HYUNDAI_CUSTIN_1ST_GEN
     ctrl = LeadDataCarController(CP)
@@ -117,16 +117,18 @@ class TestLeadDataCarController(unittest.TestCase):
         ctrl.update_lead_data(make_carcontrolsp(leadDistance=dist, leadRelSpeed=rel_speed), v_ego, CC)
       return ctrl.lead_data.object_rel_gap
 
-    self.assertEqual(run(40.0, 0.0), 1)  # 1.0 s * 20 m/s + 6 m = 26 m
-    self.assertEqual(run(25.0, 0.0), 2)
-    self.assertEqual(run(30.0, 0.0), 2)  # a followed lead is kept to 1.3 * 26 m = 33.8 m
-    self.assertEqual(run(35.0, 0.0), 1)
-    self.assertEqual(run(30.0, 0.0), 1)
-    self.assertEqual(run(30.0, 0.0, bars=2), 2)  # 1.25 s: 31 m
-    self.assertEqual(run(40.0, 0.0, bars=3), 2)  # 1.45 s: 35 m, kept to 45.5 m
-    self.assertEqual(run(50.0, 0.0, bars=3), 1)
-    self.assertEqual(run(60.0, -5.0), 2)  # closing at 5 m/s adds (20^2 - 15^2) / 5 = 35 m
-    self.assertEqual(run(60.0, 5.0), 1)  # a lead pulling away adds nothing
+    self.assertEqual(run(50.0, 0.0), 1)  # 1.1 s * 20 m/s + 6 m = 28 m, followed inside 1.3 * 28 m = 36.4 m
+    self.assertEqual(run(38.0, 0.0), 1)
+    self.assertEqual(run(35.0, 0.0), 2)
+    self.assertEqual(run(28.0, 0.0), 2)  # steady at the gap itself
+    self.assertEqual(run(43.0, 0.0), 2)  # a followed lead is kept to 1.6 * 28 m = 44.8 m
+    self.assertEqual(run(46.0, 0.0), 1)
+    self.assertEqual(run(43.0, 0.0), 1)
+    self.assertEqual(run(40.0, 0.0, bars=2), 2)  # 1.25 s: 31 m, followed inside 40.3 m
+    self.assertEqual(run(55.0, 0.0, bars=3), 2)  # 1.45 s: 35 m, kept to 56 m
+    self.assertEqual(run(58.0, 0.0, bars=3), 1)
+    self.assertEqual(run(80.0, -5.0), 2)  # closing at 5 m/s adds (20^2 - 15^2) / 5 = 35 m: 1.3 * 63 m = 81.9 m
+    self.assertEqual(run(80.0, 5.0), 1)  # a lead pulling away adds nothing
     self.assertEqual(run(25.0, 0.0, override=True), 1)
     self.assertEqual(run(25.0, 0.0, enabled=False), 1)
     self.assertEqual(run(0.0, 0.0), 0)
@@ -205,7 +207,7 @@ class TestCameraSccLeadHud(unittest.TestCase):
   def test_desired_follow_distance_matches_long_mpc(self):
     from opendbc.sunnypilot.car.hyundai.lead_data_ext import desired_follow_distance
     self.assertAlmostEqual(desired_follow_distance(20.0, 2), 1.25 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.0 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.1 * 20 + 6.0)
     self.assertAlmostEqual(desired_follow_distance(20.0, 3), 1.45 * 20 + 6.0)
     self.assertAlmostEqual(desired_follow_distance(0.0, 2), 6.0)
     self.assertEqual(desired_follow_distance(200.0, 2), 204.6)
@@ -237,12 +239,12 @@ class TestCameraSccLeadHud(unittest.TestCase):
     self.assertAlmostEqual(step(True, 3), 35.0)
     self.assertEqual(step(False, 3), 204.6)
     self.assertAlmostEqual(step(True, 3), 35.0)
-    # 1.45 -> 1.0 s at 20 m/s: 9 m at 60 m/s
+    # 1.45 -> 1.1 s at 20 m/s: 7 m at 60 m/s
     step_m = TARGET_DISTANCE_RATE * DT_CTRL
     self.assertAlmostEqual(step(True, 1), 35.0 - step_m)
     for _ in range(20):
       step(True, 1)
-    self.assertAlmostEqual(ctrl.target_distance, 26.0)
+    self.assertAlmostEqual(ctrl.target_distance, 28.0)
 
   def test_camera_scc_acc_control(self):
     from opendbc.can import CANPacker, CANParser
