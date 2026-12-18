@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import os
-import math
 import time
 import capnp
 import numpy as np
@@ -35,23 +34,20 @@ CAM_ODO_POSE_DELAY = 0.1 # dependent on the vision model context frames and temp
 CAM_ODO_ROT_STD_MULT = 10
 CAM_ODO_TRANS_STD_MULT = 4
 
-# When the gyro and the camera odometry disagree on the yaw rate, the yaw rate implied by the car's own
-# speed and steering angle is used to decide which of the two is wrong, instead of always blaming the gyro.
-VEHICLE_YAWRATE_MIN_SPEED = 2.0  # m/s, only arbitrate while clearly moving
-VEHICLE_YAWRATE_AGREE_ERR = 0.15  # rad/s, max difference to the vehicle yaw rate to count as agreeing with it
-VEHICLE_YAWRATE_MAX_AGE = 0.2  # s, carState older than this is not used
-VEHICLE_YAWRATE_NON_FORWARD_GEARS = (car.CarState.GearShifter.unknown, car.CarState.GearShifter.park,
-                                     car.CarState.GearShifter.neutral, car.CarState.GearShifter.reverse)
-YAWRATE_HIST_LEN = 64  # gyro samples, ~0.6 s at 104 Hz, covers the camera odometry delay
-YAWRATE_HIST_MATCH_TIME = 0.03  # s, gyro samples this close to the camera odometry time are compared to it
-# The camera odometry is also distrusted when it reports (close to) standstill while the car is clearly moving.
-# Once distrusted, it stays distrusted until its speed matches the car's again: a pose that misses the car's motion
-# pins the velocity estimate to zero, which corrupts the orientation estimate for seconds.
-CAM_ODO_SPEED_CONTRADICTED_FACTOR = 0.25  # camera speed below this fraction of the car speed contradicts it
-CAM_ODO_RECOVERY_SPEED_ERR_FACTOR = 0.5  # camera speed within this fraction of the car speed counts as matching
-CAM_ODO_RECOVERY_SPEED_ERR_MIN = 1.0  # m/s, lower bound of the allowed speed difference
-CAM_ODO_RECOVERY_FRAMES = 10  # consecutive matching frames to trust the camera odometry again, 0.5 s at 20 Hz
-CAM_ODO_DISTRUST_MAX_FRAMES = 200  # 10 s at 20 Hz, the filter is not left without camera odometry for longer than this
+# The yaw rate from the car's speed and steering angle arbitrates when the gyro and the camera odometry disagree
+VEHICLE_YAWRATE_MIN_SPEED = 2.0  # m/s
+VEHICLE_YAWRATE_AGREE_ERR = 0.15  # rad/s
+VEHICLE_YAWRATE_MAX_AGE = 0.2  # s
+NON_FORWARD_GEARS = (car.CarState.GearShifter.unknown, car.CarState.GearShifter.park, car.CarState.GearShifter.neutral, car.CarState.GearShifter.reverse)
+YAWRATE_HIST_LEN = 64  # gyro samples, ~0.6 s, covers the camera odometry delay
+YAWRATE_HIST_MATCH_TIME = 0.03  # s
+# Camera odometry that misses the car's motion pins the velocity estimate to zero, which corrupts the orientation for seconds.
+# It is kept out of the filter until its speed matches the car's again.
+CAM_ODO_SPEED_CONTRADICTED_FACTOR = 0.25  # of the car speed, distrusted below
+CAM_ODO_RECOVERY_SPEED_ERR_FACTOR = 0.5  # of the car speed, matches within
+CAM_ODO_RECOVERY_SPEED_ERR_MIN = 1.0  # m/s
+CAM_ODO_RECOVERY_FRAMES = 10  # matching frames in a row to trust it again
+CAM_ODO_DISTRUST_MAX_FRAMES = 200  # 10 s
 
 
 def calculate_invalid_input_decay(invalid_limit, recovery_time, frequency):
@@ -70,7 +66,7 @@ class HandleLogResult(Enum):
   TIMING_INVALID = 1
   INPUT_INVALID = 2
   SENSOR_SOURCE_INVALID = 3
-  CAMERA_ODO_DISTRUSTED = 4  # skipped, the car's speed and steering angle contradict it
+  CAMERA_ODO_DISTRUSTED = 4
 
 
 class LocationEstimator:
@@ -85,7 +81,7 @@ class LocationEstimator:
     self.device_from_calib = np.eye(3)
 
     self.VM: VehicleModel | None = None
-    self.vehicle_yawrate: float | None = None  # yaw rate in device frame from speed and steering angle
+    self.vehicle_yawrate = np.nan  # device frame
     self.vehicle_yawrate_t = 0.0
     self.yawrate_hist: deque[tuple[float, float, float]] = deque(maxlen=YAWRATE_HIST_LEN)  # time, gyro yaw rate, vehicle yaw rate
     self.camodo_distrusted = False
@@ -99,42 +95,21 @@ class LocationEstimator:
   def reset(self, t: float | None, x_initial: np.ndarray = PoseKalman.initial_x, P_initial: np.ndarray = PoseKalman.initial_P):
     self.kf.init_state(x_initial, covs=P_initial, filter_time=t)
 
-  def set_car_params(self, CP: car.CarParams):
-    self.VM = VehicleModel(CP)
+  def _get_vehicle_yawrate(self, t: float) -> float:
+    return self.vehicle_yawrate if abs(t - self.vehicle_yawrate_t) <= VEHICLE_YAWRATE_MAX_AGE else np.nan
 
-  def _get_vehicle_yawrate(self, t: float) -> float | None:
-    if self.vehicle_yawrate is None or abs(t - self.vehicle_yawrate_t) > VEHICLE_YAWRATE_MAX_AGE:
-      return None
-    return self.vehicle_yawrate
-
-  @staticmethod
-  def _camodo_contradicted(gyro_yawrate: float, camodo_yawrate: float, vehicle_yawrate: float | None) -> bool:
-    # only true when the vehicle confirms the gyro and contradicts the camera, everything else keeps the old behavior
-    if vehicle_yawrate is None:
-      return False
-    return abs(gyro_yawrate - vehicle_yawrate) < VEHICLE_YAWRATE_AGREE_ERR and abs(camodo_yawrate - vehicle_yawrate) >= VEHICLE_YAWRATE_AGREE_ERR
-
-  def _camodo_yawrate_contradicted(self, t: float, camodo_yawrate: float, camodo_yawrate_std: float) -> bool:
-    # compare against the gyro samples taken at the time the camera odometry refers to
-    samples = [(g, v) for ts, g, v in self.yawrate_hist if abs(ts - t) <= YAWRATE_HIST_MATCH_TIME]
-    if len(samples) == 0:
-      return False
-    gyro_yawrate = float(np.mean([g for g, _ in samples]))
-    vehicle_yawrate = float(np.mean([v for _, v in samples]))  # nan if the vehicle yaw rate was unavailable for any sample
-    if not math.isfinite(vehicle_yawrate):
-      return False
-    yawrate_err = abs(gyro_yawrate - camodo_yawrate)
-    return bool(yawrate_err >= YAWRATE_CROSS_ERR_CHECK_FACTOR * camodo_yawrate_std and
-                self._camodo_contradicted(gyro_yawrate, camodo_yawrate, vehicle_yawrate))
+  def _gyro_overrules_camodo(self, gyro_yawrate: float, vehicle_yawrate: float) -> bool:
+    # the two disagree on the yaw rate, and the car's speed and steering angle confirm the gyro
+    camodo_yawrate, camodo_yawrate_std = self.camodo_yawrate_distribution
+    return bool(abs(gyro_yawrate - camodo_yawrate) >= YAWRATE_CROSS_ERR_CHECK_FACTOR * camodo_yawrate_std and
+                abs(gyro_yawrate - vehicle_yawrate) < VEHICLE_YAWRATE_AGREE_ERR <= abs(camodo_yawrate - vehicle_yawrate))
 
   def _update_camodo_distrust(self, yawrate_contradicted: bool, camodo_speed: float, vehicle_moving: bool) -> bool:
-    speed_contradicted = vehicle_moving and camodo_speed < CAM_ODO_SPEED_CONTRADICTED_FACTOR * self.car_speed
-    if yawrate_contradicted or speed_contradicted:
+    if yawrate_contradicted or (vehicle_moving and camodo_speed < CAM_ODO_SPEED_CONTRADICTED_FACTOR * self.car_speed):
       self.camodo_distrusted = True
       self.camodo_recovery_frames = 0
     elif self.camodo_distrusted:
-      max_speed_err = max(CAM_ODO_RECOVERY_SPEED_ERR_FACTOR * self.car_speed, CAM_ODO_RECOVERY_SPEED_ERR_MIN)
-      speed_matches = abs(camodo_speed - self.car_speed) <= max_speed_err
+      speed_matches = abs(camodo_speed - self.car_speed) <= max(CAM_ODO_RECOVERY_SPEED_ERR_FACTOR * self.car_speed, CAM_ODO_RECOVERY_SPEED_ERR_MIN)
       self.camodo_recovery_frames = self.camodo_recovery_frames + 1 if speed_matches else 0
       if self.camodo_recovery_frames >= CAM_ODO_RECOVERY_FRAMES or self.camodo_distrusted_frames >= CAM_ODO_DISTRUST_MAX_FRAMES:
         self.camodo_distrusted = False
@@ -207,13 +182,9 @@ class LocationEstimator:
       gyro_yawrate = meas[2] - gyro_bias[2]
       gyro_camodo_yawrate_err = np.abs(gyro_yawrate - self.camodo_yawrate_distribution[0])
       gyro_camodo_yawrate_err_threshold = YAWRATE_CROSS_ERR_CHECK_FACTOR * self.camodo_yawrate_distribution[1]
-      gyro_valid = gyro_camodo_yawrate_err < gyro_camodo_yawrate_err_threshold
-
       vehicle_yawrate = self._get_vehicle_yawrate(sensor_time)
-      if not gyro_valid and self._camodo_contradicted(gyro_yawrate, self.camodo_yawrate_distribution[0], vehicle_yawrate):
-        # the car's speed and steering angle confirm the gyro, the camera odometry is the one that is off
-        gyro_valid = True
-      self.yawrate_hist.append((sensor_time, float(gyro_yawrate), vehicle_yawrate if vehicle_yawrate is not None else math.nan))
+      self.yawrate_hist.append((sensor_time, gyro_yawrate, vehicle_yawrate))
+      gyro_valid = gyro_camodo_yawrate_err < gyro_camodo_yawrate_err_threshold or self._gyro_overrules_camodo(gyro_yawrate, vehicle_yawrate)
 
       if np.linalg.norm(meas) >= ROTATION_SANITY_CHECK or not gyro_valid:
         return HandleLogResult.INPUT_INVALID
@@ -227,11 +198,10 @@ class LocationEstimator:
     elif which == "carState":
       self.car_speed = abs(msg.vEgo)
 
-      self.vehicle_yawrate = None
-      if self.VM is not None and msg.vEgo >= VEHICLE_YAWRATE_MIN_SPEED and msg.gearShifter not in VEHICLE_YAWRATE_NON_FORWARD_GEARS:
-        # device frame z points down, so the sign is flipped. nominal steer ratio and no learned offset on purpose,
-        # paramsd learns those from this filter's output
-        self.vehicle_yawrate = -self.VM.yaw_rate(math.radians(msg.steeringAngleDeg), msg.vEgo, 0.0)
+      self.vehicle_yawrate = np.nan
+      if self.VM is not None and msg.vEgo >= VEHICLE_YAWRATE_MIN_SPEED and msg.gearShifter not in NON_FORWARD_GEARS:
+        # device frame z points down. nominal steer ratio and no learned offset, paramsd learns those from this filter's output
+        self.vehicle_yawrate = -self.VM.yaw_rate(np.radians(msg.steeringAngleDeg), msg.vEgo, 0.0)
         self.vehicle_yawrate_t = t
 
     elif which == "extrinsicsCalibration":
@@ -244,8 +214,7 @@ class LocationEstimator:
         self.device_from_calib = rot_from_euler(calib)
 
     elif which == "cameraOdometry":
-      # the vehicle yaw rate only exists while moving forward above the minimum speed with a recent carState
-      vehicle_moving = self._get_vehicle_yawrate(t) is not None
+      vehicle_moving = np.isfinite(self._get_vehicle_yawrate(t))  # forward, above the minimum speed
 
       # camera odometry is delayed depending on the model context frames and temporal frequency
       t = msg.timestampEof * 1e-9 - CAM_ODO_POSE_DELAY
@@ -281,9 +250,10 @@ class LocationEstimator:
 
       self.camodo_yawrate_distribution =  np.array([rot_device[2], rot_device_std[2]])
 
-      yawrate_contradicted = self._camodo_yawrate_contradicted(t, rot_device[2], rot_device_std[2])
-      if self._update_camodo_distrust(yawrate_contradicted, float(msg.trans[0]), vehicle_moving):
-        # the model is not seeing the car's motion, keep the whole pose out of the filter
+      # against the gyro at the time this pose refers to
+      hist = [(g, v) for ts, g, v in self.yawrate_hist if abs(ts - t) <= YAWRATE_HIST_MATCH_TIME]
+      yawrate_contradicted = len(hist) > 0 and self._gyro_overrules_camodo(*np.mean(hist, axis=0))
+      if self._update_camodo_distrust(yawrate_contradicted, msg.trans[0], vehicle_moving):
         return HandleLogResult.CAMERA_ODO_DISTRUSTED
 
       cam_odo_rot_res = self.kf.predict_and_observe(t, ObservationKind.CAMERA_ODO_ROTATION, rot_device, np.array([np.diag(rot_device_noise)]))
@@ -393,12 +363,11 @@ def main():
     sm.update()
 
     if not car_params_loaded:
-      # not blocking on purpose, the filter must keep running without a car, just without the vehicle yaw rate
-      car_params_data = params.get("CarParams")
+      car_params_data = params.get("CarParams")  # not blocking, the filter also runs without a car
       if car_params_data is not None:
         CP = messaging.log_from_bytes(car_params_data, car.CarParams)
         if not CP.notCar:
-          estimator.set_car_params(CP)
+          estimator.VM = VehicleModel(CP)
         car_params_loaded = True
 
     acc_msgs, gyro_msgs = (messaging.drain_sock(sock) for sock in sensor_sockets)
