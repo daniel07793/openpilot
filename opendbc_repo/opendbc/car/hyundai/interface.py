@@ -10,7 +10,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACK_LAYOUTS, radar_lat_sign
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import get_radar_tracks_flags, has_object_list
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -249,17 +249,13 @@ class CarInterface(CarInterfaceBase):
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
 
     # after the ccNC camera SCC switch above
-    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC and candidate in RADAR_TRACK_LAYOUTS and radar_lat_sign(car_fw) is not None:
-      layout = RADAR_TRACK_LAYOUTS[candidate]
-      if all(fingerprint[CAN.ACAN].get(addr) == layout.size for addr in layout.addrs):
-        ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC:
+      ret.flags |= get_radar_tracks_flags(candidate, fingerprint[CAN.ACAN], car_fw)
 
     # radar SCC on classic CAN: the object list on bus 1 keeps coming when the radar is disabled for longitudinal
-    if not stock_cp.flags & HyundaiFlags.CANFD and candidate in RADAR_TRACK_LAYOUTS:
-      layout = RADAR_TRACK_LAYOUTS[candidate]
-      if all(fingerprint[1].get(addr) == layout.size for addr in layout.addrs):
-        ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
-        stock_cp.radarUnavailable = False
+    if not stock_cp.flags & HyundaiFlags.CANFD and has_object_list(candidate, fingerprint[1]):
+      ret.flags |= HyundaiFlagsSP.RADAR_OBJECT_LIST.value
+      stock_cp.radarUnavailable = False
 
     return ret
 

@@ -34,3 +34,5 @@ class HyundaiFlagsSP(IntFlag):
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
   RADAR_TRACKS = 2 ** 18
+  RADAR_TRACKS_3A5 = 2 ** 19
+  RADAR_OBJECT_LIST = 2 ** 20
