@@ -148,6 +148,8 @@ class SelfdriveD:
       self.params
     )
     self.recalibrating_seen = False
+    self.lane_change_state_prev = LaneChangeState.off
+    self.lane_change_rearmed = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
@@ -360,6 +362,14 @@ class SelfdriveD:
     # ******************************************************************************************
 
     # Handle lane change
+    # With the blinker left on, a finished lane change goes straight back to preLaneChange. No second lane change
+    # starts on its own from there, so the road edge on the far side of the new lane is not worth a sound.
+    lane_change_state = self.sm['modelV2'].meta.laneChangeState
+    if lane_change_state != self.lane_change_state_prev:
+      self.lane_change_rearmed = (lane_change_state == LaneChangeState.preLaneChange and
+                                  self.lane_change_state_prev in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing))
+      self.lane_change_state_prev = lane_change_state
+
     if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
       mdv2sp = self.sm['modelDataV2SP']
@@ -370,7 +380,8 @@ class SelfdriveD:
 
       elif (mdv2sp.leftLaneChangeEdgeBlock and direction == LaneChangeDirection.left) or \
            (mdv2sp.rightLaneChangeEdgeBlock and direction == LaneChangeDirection.right):
-        self.events_sp.add(custom.OnroadEventSP.EventName.laneChangeRoadEdge)
+        if not self.lane_change_rearmed:
+          self.events_sp.add(custom.OnroadEventSP.EventName.laneChangeRoadEdge)
 
       else:
         if direction == LaneChangeDirection.left:
