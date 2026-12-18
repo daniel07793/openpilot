@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 from abc import ABC, abstractmethod
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.common.filter_simple import FirstOrderFilter
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 
 LEAD_DISTANCE_MAX = 204.6  # m
 LEAD_FILTER_RC = 0.5  # s
@@ -38,6 +38,20 @@ def desired_follow_distance(v_ego: float, lead_distance_bars: int) -> float:
 
 def is_following_lead(v_ego: float, set_speed: float, lead_distance_bars: int, lead_distance: float) -> bool:
   return lead_distance < OBJ_STA_FOLLOW_GAP * desired_follow_distance(v_ego, lead_distance_bars) or set_speed - v_ego > OBJ_STA_BELOW_SET
+
+
+# radar SCC cluster, from the radar's own SCC14: ObjDistStat 2 marks the lead as the one being followed, 1 only seen.
+# The radar switches to 2 as it starts to slow for the lead, which is where the MPC's gap with its lead-speed term is reached.
+# Checked against stock SCC and against the planner's lead source with openpilot longitudinal
+COMFORT_BRAKE = 2.5  # m/s^2, openpilot long_mpc
+OBJ_DIST_STAT_PLATFORMS = {
+  CAR.HYUNDAI_CUSTIN_1ST_GEN,
+}
+
+
+def is_inside_follow_distance(v_ego: float, lead_distance_bars: int, lead_distance: float, lead_rel_speed: float) -> bool:
+  v_lead = max(v_ego + lead_rel_speed, 0.0)
+  return lead_distance < desired_follow_distance(v_ego, lead_distance_bars) + max(v_ego ** 2 - v_lead ** 2, 0.0) / (2 * COMFORT_BRAKE)
 
 
 # 2 followed, 1 seen, 0 none
@@ -90,6 +104,12 @@ class CanLeadData(LeadData):
     return 0 if self.lead_distance == 0 else 2 if self.lead_rel_speed < -0.2 else 1
 
 
+class CanFollowLeadData(CanLeadData):
+  @property
+  def object_rel_gap(self) -> int:
+    return 0 if self.lead_distance == 0 else 2 if self.lead_following else 1
+
+
 class CanFdLeadData(LeadData):
   @property
   def object_rel_gap(self) -> int:
@@ -131,6 +151,7 @@ class LeadDataCarController:
     self.lead_distance_filter = FirstOrderFilter(LEAD_DISTANCE_MAX, LEAD_FILTER_RC, DT_CTRL, initialized=False)
     self.lead_jump_time = 0.0
     self.lead_off_frames = self.LEAD_OFF_FRAMES_CANFD if self.lead_distance_smooth else self.LEAD_HYSTERESIS_FRAMES
+    self.obj_dist_stat_follow = CP.carFingerprint in OBJ_DIST_STAT_PLATFORMS
 
     self.lead_one = {}
     self.lead_two = {}
@@ -187,6 +208,12 @@ class LeadDataCarController:
       self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
                                                                        self.LEAD_HYSTERESIS_FRAMES)
       self._update_target_distance(CC.enabled, v_ego, CC.hudControl.leadDistanceBars)
+    elif CC is not None and self.obj_dist_stat_follow:
+      following = is_inside_follow_distance(v_ego, CC.hudControl.leadDistanceBars, self.lead_distance, self.lead_rel_speed)
+      self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
+                                                                       self.LEAD_HYSTERESIS_FRAMES)
+      if not CC.enabled or CC.cruiseControl.override:
+        self.lead_following, self.following_counter = False, 0  # only seen while the driver is on the gas, as the radar does
 
     if not self.lead_visible:
       self.lead_distance_filter.initialized = False
@@ -221,5 +248,8 @@ class LeadDataCarController:
         lead_distance = int(self.lead_distance)
       return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible, self.lead_following,
                            self.target_distance)
+
+    if self.obj_dist_stat_follow:
+      return CanFollowLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible, self.lead_following)
 
     return CanLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)

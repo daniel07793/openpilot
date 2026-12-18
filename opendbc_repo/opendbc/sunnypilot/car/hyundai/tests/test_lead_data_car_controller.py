@@ -4,7 +4,7 @@ from enum import IntFlag
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX, LeadDataCarController, CanLeadData, CanFdLeadData, \
   is_following_lead
 from opendbc.car import structs
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 
 
 def make_carparams(flags: IntFlag = HyundaiFlags.LEGACY):
@@ -101,6 +101,56 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertFalse(is_following_lead(25.0, 25.5, 3, 80.0))
     self.assertTrue(is_following_lead(25.0, 26.5, 3, 80.0))
     self.assertTrue(is_following_lead(25.0, 25.5, 3, 45.0))
+
+  def test_obj_dist_stat_follow(self):
+    # radar SCC cluster on the Custin: the lead is solid once it is inside the MPC's gap, greyed out before
+    CP = make_carparams()
+    CP.carFingerprint = CAR.HYUNDAI_CUSTIN_1ST_GEN
+    ctrl = LeadDataCarController(CP)
+
+    def run(dist, rel_speed, bars=1, enabled=True, override=False, v_ego=20.0):
+      CC = structs.CarControl()
+      CC.enabled = enabled
+      CC.cruiseControl.override = override
+      CC.hudControl.leadDistanceBars = bars
+      for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES):
+        ctrl.update_lead_data(make_carcontrolsp(leadDistance=dist, leadRelSpeed=rel_speed), v_ego, CC)
+      return ctrl.lead_data.object_rel_gap
+
+    self.assertEqual(run(40.0, 0.0), 1)  # 1.25 s * 20 m/s + 6 m = 31 m
+    self.assertEqual(run(30.0, 0.0), 2)
+    self.assertEqual(run(33.0, 0.0), 1)
+    self.assertEqual(run(33.0, 0.0, bars=2), 2)  # 1.45 s: 35 m
+    self.assertEqual(run(33.0, 0.0, bars=3), 2)
+    self.assertEqual(run(60.0, -5.0), 2)  # closing at 5 m/s adds (20^2 - 15^2) / 5 = 35 m
+    self.assertEqual(run(60.0, 5.0), 1)  # a lead pulling away adds nothing
+    self.assertEqual(run(30.0, 0.0, override=True), 1)
+    self.assertEqual(run(30.0, 0.0, enabled=False), 1)
+    self.assertEqual(run(0.0, 0.0), 0)
+
+    # the driver on the gas drops it at once
+    self.assertEqual(run(30.0, 0.0), 2)
+    CC = structs.CarControl()
+    CC.enabled = True
+    CC.cruiseControl.override = True
+    CC.hudControl.leadDistanceBars = 1
+    ctrl.update_lead_data(make_carcontrolsp(leadDistance=30.0), 20.0, CC)
+    self.assertEqual(ctrl.lead_data.object_rel_gap, 1)
+
+    # one frame inside the gap does not flip it
+    run(40.0, 0.0)
+    CC = structs.CarControl()
+    CC.enabled = True
+    CC.hudControl.leadDistanceBars = 1
+    ctrl.update_lead_data(make_carcontrolsp(leadDistance=30.0), 20.0, CC)
+    self.assertEqual(ctrl.lead_data.object_rel_gap, 1)
+
+    # every other classic CAN platform keeps the closing-speed rule
+    other = LeadDataCarController(make_carparams())
+    for _ in range(other.LEAD_HYSTERESIS_FRAMES):
+      other.update_lead_data(make_carcontrolsp(leadDistance=30.0, leadRelSpeed=0.0), 20.0, CC)
+    self.assertIsInstance(other.lead_data, CanLeadData)
+    self.assertEqual(other.lead_data.object_rel_gap, 1)
 
 
 class TestCameraSccLeadHud(unittest.TestCase):
