@@ -220,6 +220,9 @@ class LongitudinalMpc:
   def __init__(self, dt=DT_MDL):
     self.dt = dt
     self.solver = AcadosOcpSolverCython(MODEL_NAME, ACADOS_SOLVER_TYPE, N)
+    # Resetting solver buffers must preserve the last solve result and warning timer.
+    self.solution_status = 0
+    self.last_cloudlog_t = 0.
     self.reset()
     self.source = LongitudinalPlanSource.cruise
 
@@ -242,9 +245,7 @@ class LongitudinalMpc:
     for i in range(N+1):
       self.solver.set(i, 'x', np.zeros(X_DIM))
 
-    self.last_cloudlog_t = 0
     self.crash_cnt = 0.0
-    self.solution_status = 0
     # timers
     self.solve_time = 0.0
     self.x0 = np.zeros(X_DIM)
@@ -333,11 +334,11 @@ class LongitudinalMpc:
     return radar_xv
 
   def update(self, modelV2, radarstate, personality=log.LongitudinalPersonality.standard):
-    t_follow = get_T_FOLLOW(personality)
-
     lead_xv_0 = self.process_lead(modelV2.leadsV3[0] if modelV2 is not None else None, radarstate.leadOne)
     lead_xv_1 = self.process_lead(modelV2.leadsV3[1] if modelV2 is not None else None, radarstate.leadTwo)
+    self.solve_leads(lead_xv_0, lead_xv_1, radarstate, get_T_FOLLOW(personality))
 
+  def solve_leads(self, lead_xv_0: np.ndarray, lead_xv_1: np.ndarray, radarstate, t_follow: float):
     # To estimate a safe distance from a moving lead, we calculate how much stopping
     # distance that lead needs as a minimum. We can add that to the current distance
     # and then treat that as a stopped car/obstacle at this new distance.
@@ -373,6 +374,14 @@ class LongitudinalMpc:
     self.solver.constraints_set(0, "ubx", self.x0)
 
     self.solution_status = self.solver.solve()
+    if self.solution_status != 0:
+      t = time.monotonic()
+      if t > self.last_cloudlog_t + 5.0:
+        self.last_cloudlog_t = t
+        cloudlog.warning(f"Long mpc reset, solution_status: {self.solution_status}")
+      self.reset()
+      return
+
     self.solve_time = float(self.solver.get_stats('time_tot')[0])
 
     for i in range(N+1):
@@ -385,13 +394,6 @@ class LongitudinalMpc:
     self.j_solution = self.u_sol[:,0]
 
     self.a_prev = np.interp(T_IDXS + self.dt, T_IDXS, self.a_solution)
-
-    t = time.monotonic()
-    if self.solution_status != 0:
-      if t > self.last_cloudlog_t + 5.0:
-        self.last_cloudlog_t = t
-        cloudlog.warning(f"Long mpc reset, solution_status: {self.solution_status}")
-      self.reset()
 
 
 if __name__ == "__main__":
