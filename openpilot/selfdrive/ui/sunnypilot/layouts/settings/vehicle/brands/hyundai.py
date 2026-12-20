@@ -4,10 +4,11 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from openpilot.selfdrive.ui.sunnypilot import custin
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.brands.base import BrandSettings
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
 from opendbc.car.hyundai.values import CAR, UNSUPPORTED_LONGITUDINAL_CAR
 
 
@@ -21,6 +22,12 @@ class HyundaiSettings(BrandSettings):
                                                             button_width=300, callback=self._on_tuning_selected,
                                                             param="HyundaiLongitudinalTuning", inline=False)
     self.items = [self.longitudinal_tuning_item]
+    self.custin_items = []
+    for key, title, detail in custin.custin_options():
+      item = toggle_item_sp(tr(title), "", param=key, enabled=False)
+      item.set_visible(False)
+      self.custin_items.append((item, detail))
+      self.items.append(item)
 
   @staticmethod
   def _on_tuning_selected(index):
@@ -31,7 +38,7 @@ class HyundaiSettings(BrandSettings):
     bundle = ui_state.params.get("CarPlatformBundle")
     if bundle:
       platform = bundle.get("platform")
-      self.alpha_long_available = CAR[platform] not in set().union(*UNSUPPORTED_LONGITUDINAL_CAR.values())
+      self.alpha_long_available = platform in CAR.__members__ and CAR[platform] not in set().union(*UNSUPPORTED_LONGITUDINAL_CAR.values())
     elif ui_state.CP is not None:
       self.alpha_long_available = ui_state.CP.alphaLongitudinalAvailable
 
@@ -57,3 +64,11 @@ class HyundaiSettings(BrandSettings):
     self.longitudinal_tuning_item.show_description(True)
     self.longitudinal_tuning_item.action_item.set_selected_button(tuning_param)
     self.longitudinal_tuning_item.set_visible(self.alpha_long_available)
+
+    show_custin = bundle.get("platform") == CAR.HYUNDAI_CUSTIN_1ST_GEN if bundle else custin.is_custin()
+    for item, detail in self.custin_items:
+      item.set_visible(show_custin)
+      item.action_item.set_enabled(show_custin and custin.can_edit())
+      if show_custin:
+        item.set_description(custin.disabled_reason() or custin.description(detail))
+        item.show_description(True)

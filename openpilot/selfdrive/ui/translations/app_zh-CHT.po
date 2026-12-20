@@ -1169,3 +1169,34 @@ msgstr[1] "{} 分鐘前"
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 已訂閱"
 
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "MPC speed correction"
+msgstr "MPC 初速修正"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Corrects half the difference between measured speed and the MPC starting speed. Fades out below 4 km/h."
+msgstr "以實際車速修正 MPC 初速差的 50%，低於 4 km/h 逐漸退出。"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Personal braking"
+msgstr "個人化煞停曲線"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Uses your recorded braking profile to add gentle braking at 2–24 km/h behind a confirmed stationary vehicle."
+msgstr "確認前車停下後，在 2–24 km/h 依你的煞車習慣，適度增加減速力道。"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Experimental. Takes effect next drive. Be ready to brake."
+msgstr "實驗功能，下次行駛生效。請隨時準備接手煞車。"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Turn the vehicle off to change this setting."
+msgstr "請先熄火再變更設定。"
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Requires a detected Custin with radar and sunnypilot longitudinal control."
+msgstr "需辨識到配備雷達的 Custin，並啟用 sunnypilot 縱向控制。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
+msgid "Custin Beta"
+msgstr "Custin 實驗功能"

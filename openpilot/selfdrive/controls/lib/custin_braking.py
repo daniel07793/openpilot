@@ -7,6 +7,9 @@ import numpy as np
 from opendbc.car.hyundai.values import CAR
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.common.hardware import PC
+from openpilot.common.params import Params, UnknownKeyName
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
@@ -23,10 +26,24 @@ STOP_GAP = 2.5  # m, used only for the supplemental deceleration estimate
 class CustinBraking:
   def __init__(self, cp):
     eligible = cp.carFingerprint == CAR.HYUNDAI_CUSTIN_1ST_GEN and cp.openpilotLongitudinalControl and not cp.radarUnavailable
-    # Read once at planner startup. Each experiment defaults to off.
-    self.v50 = eligible and os.getenv("CUSTIN_MPC_V50") == "1"
-    self.profile = eligible and os.getenv("CUSTIN_BRAKE_PROFILE") == "1"
+    # Latch both settings at planner startup. Only desktop replays use environment overrides.
+    self.v50 = self.profile = False
+    if eligible:
+      params = Params()
+      try:
+        self.v50, self.profile = (
+          self._setting(params, "CustinMpcV50", "CUSTIN_MPC_V50"),
+          self._setting(params, "CustinBrakeProfile", "CUSTIN_BRAKE_PROFILE"),
+        )
+      except UnknownKeyName:
+        cloudlog.warning("Custin braking settings unavailable in this Params build")
     self.reset()
+
+  @staticmethod
+  def _setting(params: Params, key: str, env: str) -> bool:
+    if PC and env in os.environ:
+      return os.environ[env] == "1"
+    return params.get_bool(key)
 
   def reset(self):
     self.track = -1

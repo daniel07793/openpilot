@@ -1167,3 +1167,34 @@ msgstr ""
 msgid "camera starting"
 msgstr ""
 
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "MPC speed correction"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Corrects half the difference between measured speed and the MPC starting speed. Fades out below 4 km/h."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Personal braking"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Uses your recorded braking profile to add gentle braking at 2–24 km/h behind a confirmed stationary vehicle."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Experimental. Takes effect next drive. Be ready to brake."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Turn the vehicle off to change this setting."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/custin.py
+msgid "Requires a detected Custin with radar and sunnypilot longitudinal control."
+msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
+msgid "Custin Beta"
+msgstr ""

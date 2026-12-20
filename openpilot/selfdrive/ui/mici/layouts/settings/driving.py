@@ -4,6 +4,8 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
+from openpilot.selfdrive.ui.sunnypilot import custin
+from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 
@@ -29,6 +31,13 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    self._custin_toggles = []
+    for key, title, detail in custin.custin_options():
+      toggle = BigParamControl(tr(title), key, description=custin.description(detail))
+      toggle.set_value(tr("Custin Beta"))
+      toggle.set_visible(custin.is_custin)
+      toggle.set_enabled(custin.can_edit)
+      self._custin_toggles.append(toggle)
 
     self._scroller.add_widgets([
       self._personality_toggle,
@@ -36,6 +45,7 @@ class DrivingLayoutMici(NavScroller):
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
+      *self._custin_toggles,
     ])
 
     # Toggle lists
@@ -77,3 +87,5 @@ class DrivingLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    for toggle in self._custin_toggles:
+      toggle.refresh()

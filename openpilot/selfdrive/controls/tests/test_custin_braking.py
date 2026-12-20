@@ -1,11 +1,11 @@
 import os
-import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock, patch
 
 from opendbc.car.structs import car
 from openpilot.cereal import custom, log
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.controls.lib.custin_braking import CustinBraking, DECEL, MAX_EXTRA, SPEED_KPH
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
@@ -19,8 +19,9 @@ def candidate(cp, v50='1', profile='1'):
     return CustinBraking(cp)
 
 
-class TestCustinBraking(unittest.TestCase):
+class TestCustinBraking(OpenpilotTestCase):
   def setUp(self):
+    self.enterContext(patch('openpilot.selfdrive.controls.lib.custin_braking.PC', True))
     self.b = candidate(vehicle())
     self.sm = Inputs()
     cs = self.sm['carState']
@@ -39,8 +40,9 @@ class TestCustinBraking(unittest.TestCase):
     return output
 
   def test_default_off(self):
-    with patch.dict(os.environ, {}, clear=True):
-      self.b = CustinBraking(vehicle())
+    os.environ.pop('CUSTIN_MPC_V50', None)
+    os.environ.pop('CUSTIN_BRAKE_PROFILE', None)
+    self.b = CustinBraking(vehicle())
     self.assertFalse(self.b.v50 or self.b.profile)
     self.assertEqual(self.b.initial_speed(self.sm, 4.), 4.)
     self.assertEqual(self.run_frames(), -.6)
