@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from functools import cached_property
 from opendbc.testing import parameterized_class
 import unittest
 
@@ -266,12 +267,12 @@ class TestHyundaiCanfdLFASteeringLongBase(hyundai_common.HyundaiLongitudinalBase
   DISABLED_ECU_UDS_MSG = (0x7D0, 0)
 
   # camera SCC keeps its own ADRV_0x160 (AEB status)
-  @property
+  @cached_property
   def FWD_BLACKLISTED_ADDRS(self):
     adrv = [] if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else [0x160]
     return {2: [0x12a, 0x1e0, 0x1a0, *adrv]}
 
-  @property
+  @cached_property
   def RELAY_MALFUNCTION_ADDRS(self):
     adrv = () if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else (0x160,)
     return {0: (0x12A, 0x1E0, 0x1a0, *adrv)}  # LFA, LFAHDA_CLUSTER, SCC_CONTROL, ADRV_0x160
