@@ -1220,35 +1220,27 @@ msgid "Install and pair"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Private pairing URL"
+msgid "Enter this code on the AI Box"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Hide"
+msgid "Use the same Wi-Fi network"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Download the public CA on the Box"
+msgid "Preparing CommaLive…"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Check SHA-256 before trusting"
+msgid "Cancel pairing"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Show pairing URL"
+msgid "Connect the AI Box to the same Wi-Fi."
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "On the Box, import the CA before pairing."
-msgstr ""
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "1. Public CA"
-msgstr ""
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "2. Pairing URL"
+msgid "Show pairing code"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
@@ -1256,15 +1248,19 @@ msgid "Restore previous version"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Update to 0.9.13"
-msgstr ""
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
 msgid "Enable separately in Device settings."
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Preparing CommaLive…"
+msgid "Update CommaLive to pair a new AI Box."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Update to {}"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Unsupported CommaLive version."
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
@@ -1304,11 +1300,43 @@ msgid "Restore"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Use the original public CA."
+msgid "AI Box paired"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "This installation uses an external CA."
+msgid "Pairing code expired."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Request a new code."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Three attempts failed."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "This code is no longer valid."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Wi-Fi unavailable."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "CommaLive is busy."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Try again later."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check the vehicle certificate."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Pairing failed."
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py

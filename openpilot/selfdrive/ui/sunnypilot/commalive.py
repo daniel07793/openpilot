@@ -7,6 +7,7 @@ from pathlib import Path
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.utils import atomic_write
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.system.commalive.bundle import MARKER
 from openpilot.system.ui.lib.multilang import tr
 
 ROOT = Path("/data/commalive")
@@ -97,7 +98,7 @@ def auto_update():
   try:
     if not ui_state.is_offroad() or not (ROOT / "app").is_dir() or (ROOT / "app/.hold").exists():
       return
-    if not (ROOT / "app/.custin-0.9.13").is_file():
+    if not (ROOT / "app" / MARKER).is_file():
       start_job("auto")
   except (OSError, RuntimeError):
     cloudlog.warning("Could not schedule CommaLive maintenance")

@@ -92,7 +92,7 @@ class TestCommaLiveSetting(OpenpilotTestCase):
       commalive.auto_update()
       job.assert_called_once_with("auto")
       self.assertFalse(self.flag.exists())
-      for marker in (".hold", ".custin-0.9.13"):
+      for marker in (".hold", commalive.MARKER):
         path = self.root / "app" / marker
         path.touch()
         commalive.auto_update()

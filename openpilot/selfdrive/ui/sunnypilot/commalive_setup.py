@@ -1,13 +1,11 @@
 """Offroad setup for both comma displays. Pairing data is shown only on explicit request."""
 from concurrent.futures import Future
-import time
 
 import raylib_nb as rl
-from openpilot.common.qrcode import make_texture
 from openpilot.selfdrive.ui.sunnypilot import commalive
 from openpilot.selfdrive.ui.ui_state import device
 from openpilot.sunnypilot.system.commalive import install
-from openpilot.sunnypilot.system.commalive.public_ca import PublicCA
+from openpilot.sunnypilot.system.commalive.pairing import Pairing
 from openpilot.system.ui.lib.application import FontWeight, MousePos, font_fallback, gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -26,10 +24,7 @@ class SetupDialog(Widget):
     self.page = "home"
     self.version = ""
     self.rollback = False
-    self.ca: PublicCA | None = None
-    self.qr: rl.Texture | None = None
-    self.url = ""
-    self.deadline = 0.
+    self.pairing: Pairing | None = None
     self.job: Future[bool] | None = None
     self.buttons: list[tuple[rl.Rectangle, str]] = []
     self.pressed = ""
@@ -39,7 +34,8 @@ class SetupDialog(Widget):
   def _refresh(self):
     root = commalive.ROOT
     self.version = install.app_version(root / "app") if (root / "app").exists() else ""
-    self.rollback = self.version == install.VERSION and (root / "previous/vehicle/watch.py").is_file() and not (root / "previous/.custin-0.9.13").exists()
+    self.rollback = (self.version == install.VERSION and (root / "previous/vehicle/watch.py").is_file()
+                     and install.app_version(root / "previous") in install.PREVIOUS_VERSIONS)
 
   def show_event(self):
     super().show_event()
@@ -47,13 +43,9 @@ class SetupDialog(Widget):
     self._go("home")
 
   def _clear(self):
-    if self.ca is not None:
-      self.ca.close()
-      self.ca = None
-    if self.qr is not None:
-      rl.unload_texture(self.qr)
-      self.qr = None
-    self.url = ""
+    if self.pairing is not None:
+      self.pairing.close()
+      self.pairing = None
     self.buttons.clear()
     self.pressed = ""
 
@@ -78,15 +70,9 @@ class SetupDialog(Widget):
           install.wifi()
         self.job = commalive.start_job(action)
         self.page = "wait"
-      elif action == "ca":
-        if not (commalive.ROOT / "credentials/CommaLive-CA.crt").is_file():
-          self.page = "existing"
-          return
-        self.ca = PublicCA(commalive.ROOT)
       elif action == "pair":
-        self.url = install.pairing_url(commalive.ROOT)
-        self.qr = make_texture(self.url)
-        self.deadline = time.monotonic() + 90
+        self.pairing = Pairing(commalive.ROOT)
+        device.set_override_interactive_timeout(180)
     except Exception:
       # Never include input values or an exception containing credentials in UI logs.
       self._clear()
@@ -97,8 +83,10 @@ class SetupDialog(Widget):
       self._go("close")
     elif self.page == "wait" and self.job is not None and self.job.done():
       self._go("done" if self.job.result() else "error")
-    elif (self.ca is not None and not self.ca.available()) or (self.qr is not None and time.monotonic() >= self.deadline):
-      self._go("home")
+    elif self.pairing is not None:
+      result = self.pairing.poll()
+      if result is not None:
+        self._go(result)
 
   def _rect_at(self, x: float, y: float, w: float, h: float):
     return rl.Rectangle(self.x + x * self.scale, self.y + y * self.scale, w * self.scale, h * self.scale)
@@ -133,40 +121,38 @@ class SetupDialog(Widget):
     self.scale = min(rect.width / 536, rect.height / 240)
     self.x = rect.x + (rect.width - self.scale * 536) / 2
     self.y = rect.y + (rect.height - self.scale * 240) / 2
-    if self.qr is not None:
-      qr = self.qr
-      scale = max(1, int(208 * self.scale / (qr.width / 10))) / 10
-      rl.draw_texture_ex(qr, rl.Vector2(round(self.x + 12 * self.scale), round(self.y + 16 * self.scale)), 0, scale, rl.WHITE)
-      self._text(tr("Private pairing URL"), 230, 10, 22, 294)
-      self._text(self.url.split("#")[0] + "#", 230, 47, 18, 294, MUTED)
-      secret = self.url.split("#")[1]
-      for i in range(4):
-        self._text((secret[:16], secret[16:33], secret[33:49], secret[49:])[i], 230, 73 + i*23, 19, 285)
-      self._button("home", tr("Hide"), 230, 177, 290)
-      return
-    if self.ca is not None:
-      self._text(tr("Download the public CA on the Box"), 16, 8, 22, 500)
-      self._text(self.ca.url, 16, 39, 27, 500)
-      self._text(tr("Check SHA-256 before trusting"), 16, 82, 19, 510, MUTED)
-      for i in range(2):
-        self._text(self.ca.fingerprint[32*i:32*(i+1)], 16, 109 + 25*i, 20, 505)
-      self._button("home", tr("Back"), 16, 177, 160)
-      self._button("pair", tr("Show pairing URL"), 188, 177, 332, True)
+    if self.pairing is not None:
+      if self.pairing.code:
+        self._text(tr("Enter this code on the AI Box"), 18, 14, 25, 382)
+        seconds = self.pairing.seconds()
+        self._text(f"{seconds // 60:02}:{seconds % 60:02}", 440, 14, 25, 80, rl.Color(87, 224, 198, 255))
+        # Measure one digit at a time so the full code never enters the shared text cache.
+        for i, digit in enumerate(self.pairing.code):
+          x = 18 + i * 82 + (16 if i >= 3 else 0)
+          rl.draw_rectangle_rounded(self._rect_at(x, 59, 74, 91), .28, 8, PANEL)
+          self._text(digit, x + 16, 67, 70, 48)
+        self._text(tr("Use the same Wi-Fi network"), 18, 187, 21, 307, MUTED)
+      else:
+        self._text(tr("Preparing CommaLive…"), 16, 95, 24, 500)
+      self._button("home", tr("Cancel pairing"), 338, 172, 180)
       return
 
     self._text("CommaLive", 16, 12, 29, 240)
     self._text(self.version or install.VERSION, 276, 18, 19, 115, MUTED)
     self._button("close", tr("Close"), 397, 6, 123)
     if self.page == "home" and self.version:
-      self._text(tr("On the Box, import the CA before pairing."), 16, 67, 20, 500, MUTED)
-      self._button("ca", tr("1. Public CA"), 16, 111, 240, True)
-      self._button("pair", tr("2. Pairing URL"), 266, 111, 254, True)
-      if self.rollback:
-        self._button("confirm", tr("Restore previous version"), 16, 176, 504)
-      elif self.version in ("0.9.5", "0.9.12"):
-        self._button("update", tr("Update to 0.9.13"), 16, 176, 504)
+      if self.version == install.VERSION:
+        self._text(tr("Connect the AI Box to the same Wi-Fi."), 16, 65, 21, 504, MUTED)
+        self._button("pair", tr("Show pairing code"), 16, 105, 504, True)
+        if self.rollback:
+          self._button("confirm", tr("Restore previous version"), 16, 173, 504)
+        else:
+          self._text(tr("Enable separately in Device settings."), 16, 190, 20, 500, MUTED)
+      elif self.version in install.PREVIOUS_VERSIONS:
+        self._text(tr("Update CommaLive to pair a new AI Box."), 16, 85, 21, 504, MUTED)
+        self._button("update", tr("Update to {}").format(install.VERSION), 16, 175, 504, True)
       else:
-        self._text(tr("Enable separately in Device settings."), 16, 190, 20, 500, MUTED)
+        self._text(tr("Unsupported CommaLive version."), 16, 95, 24, 500)
     elif self.page == "wait":
       self._text(tr("Preparing CommaLive…"), 16, 95, 24, 500)
     else:
@@ -174,7 +160,12 @@ class SetupDialog(Widget):
         "home": (tr("Connect to private Wi-Fi first."), tr("Creates local keys. Auto-start stays off."), "install", tr("Install")),
         "done": (tr("Ready. Restart after setup."), tr("Check the switch in Device settings."), "home", tr("Continue")),
         "confirm": (tr("Restore the previous service?"), tr("Auto-update will pause. Pairing stays saved."), "rollback", tr("Restore")),
-        "existing": (tr("Use the original public CA."), tr("This installation uses an external CA."), "home", tr("Back")),
+        "paired": (tr("AI Box paired"), tr("Check the switch in Device settings."), "close", tr("Close")),
+        "expired": (tr("Pairing code expired."), tr("Request a new code."), "pair", tr("Show pairing code")),
+        "locked": (tr("Three attempts failed."), tr("This code is no longer valid."), "home", tr("Back")),
+        "wifi": (tr("Wi-Fi unavailable."), tr("Connect the AI Box to the same Wi-Fi."), "home", tr("Back")),
+        "busy": (tr("CommaLive is busy."), tr("Try again later."), "home", tr("Back")),
+        "credentials": (tr("Check the vehicle certificate."), tr("Pairing failed."), "home", tr("Back")),
         "error": (tr("Setup did not finish."), tr("Check Wi-Fi, time and offroad status."), "home", tr("Back")),
       }[self.page]
       self._text(text, 16, 72, 24, 504)

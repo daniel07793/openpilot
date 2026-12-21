@@ -19,16 +19,21 @@ import tarfile
 import tempfile
 import time
 
-from openpilot.sunnypilot.system.commalive.bundle import BUNDLE, FILES, VERSION
+from openpilot.sunnypilot.system.commalive.bundle import BUNDLE, FILES, MARKER, VERSION
 
 ROOT = Path("/data/commalive")
 OFFROAD = Path("/data/params/d/IsOffroad")
 OWNER = b"CommaLive Box v1\n"
-DIGEST = "c3eec272444ca4065ac6e1762cfba3bf966bf54e9b84dfaa006efb6539677327"
+DIGEST = "bf632bf20974025bbe555b6b6158d525430c40327e950ad61c242e8907d0fe5c"
 WATCH = {
   "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
   "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
-  "e19c970054d844b51dcc6992477f5fa0927afa91375ed9b24c51762af85b0a3f": VERSION,
+  "e19c970054d844b51dcc6992477f5fa0927afa91375ed9b24c51762af85b0a3f": "0.9.13",
+}
+PREVIOUS_VERSIONS = frozenset(WATCH.values())
+PAIR_FILES = {
+  "vehicle/pair.py": "288cfd3d396d6f12cc608f25888d9504aa7dd4d5cfde50b9b2581797c1b1a8d3",
+  "vehicle/_pysrp.py": "e64340e133bc49fd5b33357f31802484a9a47176712c5bd2e956fe6f161d5611",
 }
 NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
@@ -58,7 +63,15 @@ def checked(path: Path, directory: bool = False) -> Path:
 def app_version(app: Path) -> str:
   watch = checked(checked(checked(app, True) / "vehicle", True) / "watch.py")
   check(watch.stat().st_size < 128 * 1024)
-  return WATCH.get(hashlib.sha256(watch.read_bytes()).hexdigest(), "unknown")
+  version = WATCH.get(hashlib.sha256(watch.read_bytes()).hexdigest(), "unknown")
+  if version != "0.9.13" or not any(os.path.lexists(app / name) for name in PAIR_FILES):
+    return version
+  # 0.9.14 uses the same supervisor as 0.9.13. Never run a partial or unrecognized helper.
+  for name, digest in PAIR_FILES.items():
+    path = app / name
+    if not path.exists() or checked(path).stat().st_size > 128 * 1024 or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+      return "unknown"
+  return VERSION
 
 
 def openssl(*args: str) -> str:
@@ -86,26 +99,20 @@ def create_credentials(dest: Path, ip: str):
   pair.chmod(0o600)
 
 
-def pairing_url(root: Path) -> str:
+def validate_credentials(root: Path):
   creds = checked(root / "credentials", True)
   pairing = checked(creds / "pair.json")
   check(not pairing.stat().st_mode & 0o077)
   data = json.loads(pairing.read_text())
   check(bool(re.fullmatch(r"[a-zA-Z0-9_-]{32}", data["token"]) and re.fullmatch(r"[a-f0-9]{32}", data["id"])))
-  # Use the original SAN even after DHCP changes. The Android client handles discovery.
+  # Keep the existing certificate host after DHCP changes.
   san = openssl("x509", "-in", str(checked(creds / "cert.pem")), "-noout", "-ext", "subjectAltName")
   host = re.search(r"(?:DNS:|IP Address:)([a-zA-Z0-9.-]+)", san)
   if host is None:
     raise ValueError("Missing certificate host")
-  return f"https://{host[1]}:8767/#{data['token']}.{data['id']}"
-
-
-def validate_credentials(root: Path):
-  creds = checked(root / "credentials", True)
   key = checked(creds / "key.pem")
   check(not key.stat().st_mode & 0o077)
   ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(checked(creds / "cert.pem"), key)
-  pairing_url(root)
 
 
 def unpack(dest: Path):
@@ -126,7 +133,7 @@ def unpack(dest: Path):
       path.parent.mkdir(mode=0o700, exist_ok=True)
       path.write_bytes(data)
       path.chmod(0o700 if member.name.endswith(".sh") else 0o600)
-  (dest / f".custin-{VERSION}").touch()
+  (dest / MARKER).touch()
   check(app_version(dest) == VERSION)
   subprocess.run(["bash", "-n", dest / "vehicle/start.sh"], check=True, timeout=5)
   # Import without starting a server, opening a network port or touching Params.
@@ -201,14 +208,14 @@ def install(action: str, root: Path = ROOT):
 
     old = app_version(app)
     if action == "rollback":
-      check(old == VERSION and app_version(previous) in ("0.9.5", "0.9.12"))
+      check(old == VERSION and app_version(previous) in PREVIOUS_VERSIONS)
       validate_credentials(root)
       (previous / ".hold").touch()
       activate(root, previous, app_version(previous))
       return
     if old == VERSION or (action == "auto" and (app / ".hold").exists()):
       return
-    check(old in ("0.9.5", "0.9.12") and action in ("auto", "update"))
+    check(old in PREVIOUS_VERSIONS and action in ("auto", "update"))
     validate_credentials(root)
     options = checked(root / "options").read_text().split()
     check(set(options) <= {"--gps", "--nav-route", "--history", "--trip-history"})
@@ -216,12 +223,21 @@ def install(action: str, root: Path = ROOT):
       new = Path(tmp) / "app"
       unpack(new)
       parked()
+      backup = Path(tmp) / "old"
       if previous.exists():
         checked(previous, True)
         check(app_version(previous) != "unknown")
-        previous.rename(Path(tmp) / "old")
-      new.rename(previous)
-      activate(root, previous, VERSION)
+        previous.rename(backup)
+      try:
+        new.rename(previous)
+        activate(root, previous, VERSION)
+      except Exception:
+        # A failed upgrade must not discard the last working rollback target.
+        if backup.exists():
+          if previous.exists():
+            previous.rename(new)
+          backup.rename(previous)
+        raise
 
 
 if __name__ == "__main__":

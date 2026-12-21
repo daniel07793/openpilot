@@ -1218,56 +1218,52 @@ msgid "Install and pair"
 msgstr "安裝與配對"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Private pairing URL"
-msgstr "配對網址（不可分享）"
+msgid "Enter this code on the AI Box"
+msgstr "請在 AI Box 輸入配對碼"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Hide"
-msgstr "關閉"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Download the public CA on the Box"
-msgstr "在 Android 車機下載公開 CA"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Check SHA-256 before trusting"
-msgstr "確認 SHA-256 相同後再使用"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Show pairing URL"
-msgstr "顯示配對網址"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "On the Box, import the CA before pairing."
-msgstr "請先在 Android 車機加入 CA 再配對。"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "1. Public CA"
-msgstr "1. 公開 CA"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "2. Pairing URL"
-msgstr "2. 配對網址"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Restore previous version"
-msgstr "回到上個版本"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Update to 0.9.13"
-msgstr "更新至 0.9.13"
-
-#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Enable separately in Device settings."
-msgstr "請在裝置設定中自行啟用。"
+msgid "Use the same Wi-Fi network"
+msgstr "請連接同一個 Wi-Fi"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
 msgid "Preparing CommaLive…"
 msgstr "正在設定 CommaLive"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Cancel pairing"
+msgstr "取消配對"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Connect the AI Box to the same Wi-Fi."
+msgstr "請將 AI Box 連接到同一個 Wi-Fi。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Show pairing code"
+msgstr "顯示配對碼"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore previous version"
+msgstr "回到上個版本"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Enable separately in Device settings."
+msgstr "請在裝置設定中自行啟用。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Update CommaLive to pair a new AI Box."
+msgstr "要配對新的 AI Box，請先更新 CommaLive。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Update to {}"
+msgstr "更新至 {}"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Unsupported CommaLive version."
+msgstr "無法使用此 CommaLive 版本。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
 msgid "Connect to private Wi-Fi first."
-msgstr "請先連接Wi-Fi。"
+msgstr "請先連接 Wi-Fi。"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
 msgid "Creates local keys. Auto-start stays off."
@@ -1302,12 +1298,44 @@ msgid "Restore"
 msgstr "返回上版"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Use the original public CA."
-msgstr "請使用原有的公開 CA。"
+msgid "AI Box paired"
+msgstr "AI Box 配對成功"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "This installation uses an external CA."
-msgstr "原有的 CA 不在本機。"
+msgid "Pairing code expired."
+msgstr "配對碼已失效。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Request a new code."
+msgstr "請使用新的配對碼。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Three attempts failed."
+msgstr "配對失敗 3 次。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "This code is no longer valid."
+msgstr "此配對碼已停用。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Wi-Fi unavailable."
+msgstr "無法連接 Wi-Fi。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "CommaLive is busy."
+msgstr "CommaLive 使用中。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Try again later."
+msgstr "請等一下再配對。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check the vehicle certificate."
+msgstr "請檢查車機 TLS 設定。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Pairing failed."
+msgstr "配對失敗。"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
 msgid "Setup did not finish."

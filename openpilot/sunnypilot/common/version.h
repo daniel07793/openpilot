@@ -1,1 +1,1 @@
-#define SUNNYPILOT_VERSION "2026.12.21-custin13"
+#define SUNNYPILOT_VERSION "2026.12.21-custin14"
