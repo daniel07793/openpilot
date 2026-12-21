@@ -25,6 +25,23 @@ function agnos_init {
   fi
 }
 
+# The viewer lives outside the update tree. Keep the inner block compatible with vehicle.sh.
+function start_commalive {
+  local root=/data/commalive
+  [[ -f /AGNOS && $EUID != 0 && -f "$root/enabled" ]] || return 0
+  local path
+  for path in "$root" "$root/owner" "$root/app" "$root/app/vehicle" "$root/app/vehicle/start.sh" "$root/enabled"; do
+    [[ -O "$path" && ! -L "$path" ]] || return 0
+  done
+  [[ -f "$root/owner" && -f "$root/app/vehicle/start.sh" && "$(< "$root/owner")" == "CommaLive Box v1" ]] || return 0
+
+  # CommaLive Box (optional local viewer)
+  if [ -f /AGNOS ] && [ -f /data/commalive/enabled ] && [ -x /data/commalive/app/vehicle/start.sh ]; then
+    /data/commalive/app/vehicle/start.sh </dev/null >/dev/null 2>&1 &
+  fi
+
+}
+
 function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
@@ -84,6 +101,8 @@ function launch {
 
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
+
+  start_commalive
 
   # start manager
   cd openpilot/system/manager

@@ -1196,3 +1196,19 @@ msgstr "需辨識到配備雷達的 Custin，並啟用 sunnypilot 縱向控制�
 #: openpilot/selfdrive/ui/mici/layouts/settings/driving.py
 msgid "Custin Beta"
 msgstr "Custin 實驗功能"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Unable to change setting"
+msgstr "無法變更設定"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Install CommaLive first"
+msgstr "請先安裝 CommaLive"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Start on next boot"
+msgstr "開機自動啟動"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."
+msgstr "開機時自動啟動已安裝的 CommaLive。下次開機生效。"

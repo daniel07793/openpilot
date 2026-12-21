@@ -6,12 +6,13 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
+from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import option_item_sp, multiple_button_item_sp, button_item_sp, \
-  dual_button_item_sp, Spacer
+  dual_button_item_sp, toggle_item_sp, Spacer
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.button import ButtonStyle
 from openpilot.system.ui.widgets.confirm_dialog import alert_dialog, ConfirmDialog
@@ -50,6 +51,9 @@ class DeviceLayoutSP(DeviceLayout):
       right_callback=None,
     )
     self._always_offroad_btn.action_item.right_button.set_visible(False)
+
+    self._commalive = CommaLiveSetting()
+    self._commalive_toggle = toggle_item_sp("CommaLive", self._commalive.status, callback=self._set_commalive, enabled=self._commalive.can_edit)
 
     self._max_time_offroad = option_item_sp(
       title=lambda: tr("Max Time Offroad"),
@@ -121,6 +125,8 @@ class DeviceLayoutSP(DeviceLayout):
       LineSeparator(),
       self._device_wake_mode,
       LineSeparator(),
+      self._commalive_toggle,
+      LineSeparator(),
       self._max_time_offroad,
       LineSeparator(height=10),
       self._quiet_mode_and_dcam,
@@ -186,8 +192,20 @@ class DeviceLayoutSP(DeviceLayout):
     label += tr(" (Default)") if value == 1800 else ""
     return label
 
+  def _set_commalive(self, enabled: bool):
+    self._commalive.set_enabled(enabled)
+    self._commalive_toggle.action_item.set_state(self._commalive.enabled)
+
+  def show_event(self):
+    super().show_event()
+    self._commalive.refresh(force=True)
+    self._commalive_toggle.action_item.set_state(self._commalive.enabled)
+    self._commalive_toggle.show_description(True)
+
   def _update_state(self):
     super()._update_state()
+    if self._commalive.refresh():
+      self._commalive_toggle.action_item.set_state(self._commalive.enabled)
 
     # Handle Always Offroad button
     always_offroad = ui_state.params.get_bool("OffroadMode")

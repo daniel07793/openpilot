@@ -1,0 +1,88 @@
+"""Offroad control of the separately installed CommaLive viewer."""
+import fcntl
+import os
+import time
+from pathlib import Path
+
+from openpilot.common.swaglog import cloudlog
+from openpilot.common.utils import atomic_write
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.multilang import tr
+
+ROOT = Path("/data/commalive")
+
+
+def _owned(path: Path) -> bool:
+  return not path.is_symlink() and path.stat().st_uid == os.geteuid()
+
+
+def _installed() -> bool:
+  owner = ROOT / "owner"
+  start = ROOT / "app/vehicle/start.sh"
+  return (_owned(ROOT) and _owned(owner) and owner.is_file() and owner.read_bytes() == b"CommaLive Box v1\n"
+          and _owned(ROOT / "app") and _owned(start.parent) and _owned(start) and start.is_file() and os.access(start, os.X_OK))
+
+
+def _parked() -> bool:
+  return ui_state.is_offroad() and not ui_state.engaged and not ui_state.ignition
+
+
+class CommaLiveSetting:
+  def __init__(self):
+    self.enabled = False
+    self.installed = False
+    self.failed = False
+    self._next_check = 0.
+
+  def refresh(self, force: bool = False) -> bool:
+    now = time.monotonic()
+    if not force and (now < self._next_check or not _parked()):
+      return False
+    self._next_check = now + 2.
+    self.installed = self.enabled = False
+    try:
+      self.installed = _installed()
+      flag = ROOT / "enabled"
+      self.enabled = self.installed and flag.is_file() and _owned(flag)
+    except OSError:
+      pass
+    return True
+
+  def can_edit(self) -> bool:
+    return self.installed and _parked()
+
+  def status(self) -> str:
+    if self.failed:
+      return tr("Unable to change setting")
+    if not self.installed:
+      return tr("Install CommaLive first")
+    if not _parked():
+      return tr("Turn the vehicle off to change this setting.")
+    return tr("Start on next boot")
+
+  def set_enabled(self, enabled: bool):
+    self.failed = False
+    try:
+      if not _parked() or not _installed():
+        return
+      # Use the same non-blocking lock and enable file as vehicle.sh.
+      with open(ROOT / "manage.lock", "a", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not _parked() or not ui_state.params.get_bool("IsOffroad") or not _installed():
+          self.failed = True
+          return
+        flag = ROOT / "enabled"
+        if enabled:
+          if not all((ROOT / name).is_file() for name in ("options", "credentials/cert.pem", "credentials/key.pem",
+                                                         "credentials/pair.json", "app/server.py", "app/vehicle/watch.py")):
+            self.failed = True
+            return
+          with atomic_write(str(flag), overwrite=True) as f:
+            f.write("1")
+        else:
+          flag.unlink(missing_ok=True)
+    except OSError:
+      self.failed = True
+      cloudlog.warning("Could not update CommaLive startup setting")
+    finally:
+      self.refresh(force=True)

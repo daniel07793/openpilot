@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
+from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -179,6 +180,10 @@ class DeviceLayoutMici(NavScroller):
     self._power_off_btn.set_visible(lambda: not ui_state.ignition)
 
     self._metric_toggle = BigToggle("use metric units", initial_state=ui_state.params.get_bool("IsMetric"), toggle_callback=self._on_metric_toggle)
+    self._commalive = CommaLiveSetting()
+    self._commalive_toggle = BigToggle("CommaLive", toggle_callback=self._set_commalive,
+                                     description=tr("Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."))
+    self._commalive_toggle.set_enabled(self._commalive.can_edit)
     record_front = BigParamControl("record & upload cabin camera", "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),
                                    toggle_callback=restart_needed_callback, description="Upload cabin camera data to help improve driver monitoring.")
@@ -212,6 +217,7 @@ class DeviceLayoutMici(NavScroller):
       self._metric_toggle,
       record_front,
       record_mic,
+      self._commalive_toggle,
       review_training_guide_btn,
       cabin_cam_btn,
       terms_btn,
@@ -227,6 +233,10 @@ class DeviceLayoutMici(NavScroller):
     ui_state.params.put_bool("IsMetric", state, block=True)
     ui_state.update_params()
 
+  def _set_commalive(self, enabled: bool):
+    self._commalive.set_enabled(enabled)
+    self._commalive_toggle.set_checked(self._commalive.enabled)
+
   def _update_toggles(self):
     # mirror external param changes
     self._metric_toggle.set_checked(ui_state.params.get_bool("IsMetric"))
@@ -235,6 +245,11 @@ class DeviceLayoutMici(NavScroller):
 
   def _update_state(self):
     super()._update_state()
+    if self._commalive.refresh():
+      self._commalive_toggle.set_checked(self._commalive.enabled)
+    status = self._commalive.status()
+    if status != self._commalive_toggle.get_value():
+      self._commalive_toggle.set_value(status)
     if self._pending_pairing_grow_animation:
       btn_right = self._pairing_button.rect.x + self._pairing_button.rect.width
       visible_right = self._rect.x + self._rect.width
@@ -244,6 +259,8 @@ class DeviceLayoutMici(NavScroller):
 
   def show_event(self):
     super().show_event()
+    self._commalive.refresh(force=True)
+    self._commalive_toggle.set_checked(self._commalive.enabled)
     self._update_toggles()
     ui_state.prime_state.start_onroad_fetch_window()
     if not ui_state.prime_state.is_paired():
