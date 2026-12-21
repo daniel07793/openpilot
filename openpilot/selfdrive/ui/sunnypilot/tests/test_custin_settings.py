@@ -7,6 +7,7 @@ from openpilot.common.params import ParamKeyFlag, Params, UnknownKeyName
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib import custin_braking
 from openpilot.selfdrive.ui.sunnypilot import custin
+from openpilot.sunnypilot.system.params_migration import run_migration
 
 
 class TestCustinSettings(OpenpilotTestCase):
@@ -36,6 +37,22 @@ class TestCustinSettings(OpenpilotTestCase):
       current.reset()
       self.assertEqual((current.v50, current.profile), previous)
       self.assertEqual(self.read_settings(), pair)
+
+  def test_custin10_upgrade_and_next_boot(self):
+    params = self.state.params
+    params.put("Version", "2026.12.18-custin10", block=True)
+    for speed, profile in ((False, False), (False, True), (True, False), (True, True)):
+      with self.subTest(speed=speed, profile=profile):
+        params.put_bool("CustinMpcV50", speed, block=True)
+        params.put_bool("CustinBrakeProfile", profile, block=True)
+        run_migration(params)
+        self.assertEqual(self.read_settings(), (speed, profile and not speed))
+
+    # The manager records the installed version before the user can change settings.
+    params.put("Version", "2026.12.21-custin11", block=True)
+    params.put_bool("CustinBrakeProfile", True, block=True)
+    run_migration(params)
+    self.assertEqual(self.read_settings(), (True, True))
 
   def test_desktop_replay_overrides(self):
     self.state.params.put_bool("CustinMpcV50", True, block=True)

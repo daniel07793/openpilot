@@ -57,8 +57,8 @@ class TestCustinBraking(OpenpilotTestCase):
 
   def test_switches_independent(self):
     self.b = candidate(vehicle(), profile='0')
-    self.assertEqual(self.b.initial_speed(self.sm, 4.), 4.5)
-    self.assertEqual(self.b.initial_speed(self.sm, 6.), 5.5)
+    self.assertEqual(self.b.initial_speed(self.sm, 4.), 4.2)
+    self.assertEqual(self.b.initial_speed(self.sm, 6.), 5.8)
     self.assertEqual(self.run_frames(), -.6)
     self.b = candidate(vehicle(), v50='0')
     self.assertEqual(self.b.initial_speed(self.sm, 4.), 4.)
@@ -69,7 +69,7 @@ class TestCustinBraking(OpenpilotTestCase):
     p.custin_braking, p.mpc = self.b, MagicMock()
     p.v_desired_filter, p.output_a_target = FirstOrderFilter(4., 2., .05), -1.25
     p._update_mpc(self.sm, 1)
-    p.mpc.set_cur_state.assert_called_once_with(4.5, -1.25)
+    p.mpc.set_cur_state.assert_called_once_with(4.2, -1.25)
     p.mpc.update.assert_called_once_with(self.sm['modelV2'], self.sm['radarState'], personality=1)
     self.assertEqual(p.v_desired_filter.x, 4.)
     self.assertEqual(p.output_a_target, -1.25)
@@ -120,7 +120,7 @@ class TestCustinBraking(OpenpilotTestCase):
       self.assertAlmostEqual(profile.extra, .025)
 
   def test_handoff_to_stock(self):
-    for kph, fraction in [(0., 0.), (1., 0.), (2., 0.), (3., .25), (4., .5), (18., .5)]:
+    for kph, fraction in [(0., 0.), (1., 0.), (2., 0.), (3., .1), (4., .2), (18., .2)]:
       self.sm['carState'].vEgo = kph / 3.6
       for filtered in (.1, 2.):
         expected = filtered + fraction * (kph / 3.6 - filtered)

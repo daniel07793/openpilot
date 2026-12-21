@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import json
 
+from openpilot.common.params import UnknownKeyName
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import CAR_LIST_JSON_OUT
 
@@ -117,7 +118,21 @@ def _migrate_torque_control_tune(_params):
     cloudlog.exception(f"Error migrating TorqueControlTune: {e}")
 
 
+def _migrate_custin_braking(_params):
+  # manager_init writes the new version after migration. Never enable a control on upgrade.
+  if _params.get("Version") != "2026.12.18-custin10":
+    return
+  try:
+    if _params.get_bool("CustinMpcV50") and _params.get_bool("CustinBrakeProfile"):
+      _params.put_bool("CustinBrakeProfile", False, block=True)
+      cloudlog.info("params_migration: kept Custin MPC correction enabled and disabled personal braking")
+  except UnknownKeyName:
+    cloudlog.warning("Custin braking settings unavailable in this Params build")
+
+
 def run_migration(_params):
+  _migrate_custin_braking(_params)
+
   # migrate OnroadScreenOffBrightness
   if _params.get("OnroadScreenOffBrightnessMigrated") != ONROAD_BRIGHTNESS_MIGRATION_VERSION:
     try:

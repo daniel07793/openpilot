@@ -66,7 +66,7 @@ class CustinBraking:
       # Hand back to the stock estimator before stopping. A measured speed
       # below the filtered value otherwise reduces braking near standstill.
       speed = sm['carState'].vEgo
-      fraction = 0.5 * min(1., max(0., (speed * CV.MS_TO_KPH - 2.) / 2.))
+      fraction = 0.2 * min(1., max(0., (speed * CV.MS_TO_KPH - 2.) / 2.))
       return filtered + fraction * (speed - filtered)
     return filtered
 

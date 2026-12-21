@@ -7,7 +7,7 @@ from openpilot.system.ui.lib.multilang import tr, tr_noop
 
 OPTIONS = (
   ("CustinMpcV50", tr_noop("MPC speed correction"),
-   tr_noop("Corrects half the difference between measured speed and the MPC starting speed. Fades out below 4 km/h.")),
+   tr_noop("Corrects 20% of the difference between measured speed and the MPC starting speed. Fades out below 4 km/h.")),
   ("CustinBrakeProfile", tr_noop("Personal braking"),
    tr_noop("Uses your recorded braking profile to add gentle braking at 2–24 km/h behind a confirmed stationary vehicle.")),
 )
