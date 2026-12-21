@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
-from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting
+from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, open_setup, setup_available
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import gui_app
@@ -126,6 +126,8 @@ class DeviceLayoutSP(DeviceLayout):
       self._device_wake_mode,
       LineSeparator(),
       self._commalive_toggle,
+      LineSeparator(),
+      button_item_sp("CommaLive", lambda: tr("Install and pair"), callback=open_setup, enabled=setup_available),
       LineSeparator(),
       self._max_time_offroad,
       LineSeparator(height=10),

@@ -1212,3 +1212,107 @@ msgstr "開機自動啟動"
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."
 msgstr "開機時自動啟動已安裝的 CommaLive。下次開機生效。"
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "Install and pair"
+msgstr "安裝與配對"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Private pairing URL"
+msgstr "配對網址（不可分享）"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Hide"
+msgstr "關閉"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Download the public CA on the Box"
+msgstr "在 Android 車機下載公開 CA"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check SHA-256 before trusting"
+msgstr "確認 SHA-256 相同後再使用"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Show pairing URL"
+msgstr "顯示配對網址"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "On the Box, import the CA before pairing."
+msgstr "請先在 Android 車機加入 CA 再配對。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "1. Public CA"
+msgstr "1. 公開 CA"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "2. Pairing URL"
+msgstr "2. 配對網址"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore previous version"
+msgstr "回到上個版本"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Update to 0.9.13"
+msgstr "更新至 0.9.13"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Enable separately in Device settings."
+msgstr "請在裝置設定中自行啟用。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Preparing CommaLive…"
+msgstr "正在設定 CommaLive"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Connect to private Wi-Fi first."
+msgstr "請先連接Wi-Fi。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Creates local keys. Auto-start stays off."
+msgstr "本機保存密鑰，預設關閉自動啟動。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Install"
+msgstr "安裝"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Ready. Restart after setup."
+msgstr "完成設定後請重新開機。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check the switch in Device settings."
+msgstr "請確認裝置設定中的開關。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Continue"
+msgstr "繼續"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore the previous service?"
+msgstr "要回到上個版本嗎？"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Auto-update will pause. Pairing stays saved."
+msgstr "停用自動更新，保留原有配對。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore"
+msgstr "返回上版"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Use the original public CA."
+msgstr "請使用原有的公開 CA。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "This installation uses an external CA."
+msgstr "原有的 CA 不在本機。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Setup did not finish."
+msgstr "設定未完成。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check Wi-Fi, time and offroad status."
+msgstr "請檢查 Wi-Fi、時鐘並確認已熄火。"

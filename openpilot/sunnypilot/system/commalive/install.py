@@ -1,0 +1,233 @@
+"""Offline CommaLive installation. Invoked in a separate low-priority process."""
+import ctypes
+import fcntl
+import hashlib
+import io
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+from datetime import date
+import socket
+import ssl
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+from openpilot.sunnypilot.system.commalive.bundle import BUNDLE, FILES, VERSION
+
+ROOT = Path("/data/commalive")
+OFFROAD = Path("/data/params/d/IsOffroad")
+OWNER = b"CommaLive Box v1\n"
+DIGEST = "c3eec272444ca4065ac6e1762cfba3bf966bf54e9b84dfaa006efb6539677327"
+WATCH = {
+  "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
+  "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
+  "e19c970054d844b51dcc6992477f5fa0927afa91375ed9b24c51762af85b0a3f": VERSION,
+}
+NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def check(condition: bool):
+  if not condition:
+    raise ValueError("CommaLive setup check failed")
+
+
+def parked():
+  check(OFFROAD.read_bytes() == b"1")
+
+
+def wifi() -> str:
+  with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+    address = ipaddress.IPv4Address(fcntl.ioctl(sock, 0x8915, b"wlan0".ljust(256, b"\0"))[20:24])
+  check(any(address in subnet for subnet in NETWORKS))
+  return str(address)
+
+
+def checked(path: Path, directory: bool = False) -> Path:
+  st = path.lstat()
+  check((stat.S_ISDIR if directory else stat.S_ISREG)(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o022)
+  return path
+
+
+def app_version(app: Path) -> str:
+  watch = checked(checked(checked(app, True) / "vehicle", True) / "watch.py")
+  check(watch.stat().st_size < 128 * 1024)
+  return WATCH.get(hashlib.sha256(watch.read_bytes()).hexdigest(), "unknown")
+
+
+def openssl(*args: str) -> str:
+  return subprocess.check_output(["openssl", *args], timeout=10, stderr=subprocess.DEVNULL, text=True)
+
+
+def create_credentials(dest: Path, ip: str):
+  check(any(ipaddress.IPv4Address(ip) in network for network in NETWORKS))
+  check(date.today().year >= 2025)
+  dest.mkdir(mode=0o700)
+  ca, key, cert = (str(dest / name) for name in ("CommaLive-CA.crt", "key.pem", "cert.pem"))
+  # Only the public CA and leaf credentials survive provisioning.
+  with tempfile.TemporaryDirectory() as tmp:
+    issuer, csr, ext = (str(Path(tmp) / name) for name in ("issuer", "request", "ext"))
+    flags = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-sha256"]
+    openssl("req", "-x509", *flags, "-days", "3650", "-keyout", issuer, "-out", ca, "-subj", "/CN=CommaLive Private CA",
+            "-addext", "basicConstraints=critical,CA:true,pathlen:0", "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    openssl("req", "-new", *flags, "-keyout", key, "-out", csr, "-subj", "/CN=CommaLive")
+    Path(ext).write_text(f"subjectAltName=IP:{ip}\nbasicConstraints=critical,CA:false\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\n")
+    openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", issuer, "-set_serial", "0x" + secrets.token_hex(16),
+            "-out", cert, "-days", "365", "-sha256", "-extfile", ext)
+    openssl("verify", "-purpose", "sslserver", "-verify_ip", ip, "-CAfile", ca, cert)
+  pair = dest / "pair.json"
+  pair.write_text(json.dumps({"token": secrets.token_urlsafe(24), "id": secrets.token_hex(16)}))
+  pair.chmod(0o600)
+
+
+def pairing_url(root: Path) -> str:
+  creds = checked(root / "credentials", True)
+  pairing = checked(creds / "pair.json")
+  check(not pairing.stat().st_mode & 0o077)
+  data = json.loads(pairing.read_text())
+  check(bool(re.fullmatch(r"[a-zA-Z0-9_-]{32}", data["token"]) and re.fullmatch(r"[a-f0-9]{32}", data["id"])))
+  # Use the original SAN even after DHCP changes. The Android client handles discovery.
+  san = openssl("x509", "-in", str(checked(creds / "cert.pem")), "-noout", "-ext", "subjectAltName")
+  host = re.search(r"(?:DNS:|IP Address:)([a-zA-Z0-9.-]+)", san)
+  if host is None:
+    raise ValueError("Missing certificate host")
+  return f"https://{host[1]}:8767/#{data['token']}.{data['id']}"
+
+
+def validate_credentials(root: Path):
+  creds = checked(root / "credentials", True)
+  key = checked(creds / "key.pem")
+  check(not key.stat().st_mode & 0o077)
+  ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(checked(creds / "cert.pem"), key)
+  pairing_url(root)
+
+
+def unpack(dest: Path):
+  raw = BUNDLE.read_bytes()
+  check(hashlib.sha256(raw).hexdigest() == DIGEST)
+  dest.mkdir(mode=0o700)
+  with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+    check(archive.getnames() == list(FILES))
+    for member in archive:
+      check(member.isfile() and member.size < 1024 * 1024)
+      src = archive.extractfile(member)
+      if src is None:
+        raise ValueError("Incomplete package")
+      data = src.read()
+      if member.name.endswith(".py"):
+        compile(data, member.name, "exec")
+      path = dest / member.name
+      path.parent.mkdir(mode=0o700, exist_ok=True)
+      path.write_bytes(data)
+      path.chmod(0o700 if member.name.endswith(".sh") else 0o600)
+  (dest / f".custin-{VERSION}").touch()
+  check(app_version(dest) == VERSION)
+  subprocess.run(["bash", "-n", dest / "vehicle/start.sh"], check=True, timeout=5)
+  # Import without starting a server, opening a network port or touching Params.
+  subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, '.'); import server, vehicle.watch"],
+                 cwd=dest, check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def swap(a: Path, b: Path):
+  # Linux RENAME_EXCHANGE keeps a complete app at the live path even during power loss.
+  libc = ctypes.CDLL(None, use_errno=True)
+  if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2):
+    raise OSError(ctypes.get_errno(), "Cannot exchange viewer directories")
+
+
+def activate(root: Path, new: Path, version: str):
+  current = root / "app"
+  parked()
+  swap(current, new)
+  try:
+    parked()
+    check(app_version(current) == version and os.access(checked(current / "vehicle/start.sh"), os.X_OK))
+    check(checked(current / "server.py").stat().st_size > 0)
+    sync_directory(root)
+  except Exception:
+    swap(current, new)
+    raise
+
+
+def sync_directory(path: Path):
+  fd = os.open(path, os.O_DIRECTORY)
+  try:
+    os.fsync(fd)
+  finally:
+    os.close(fd)
+
+
+def install(action: str, root: Path = ROOT):
+  parked()
+  if not root.exists():
+    if action != "install":
+      return
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+      stage = Path(tmp) / "commalive"
+      stage.mkdir(mode=0o700)
+      (stage / "owner").write_bytes(OWNER)
+      (stage / "options").write_bytes(b"")
+      create_credentials(stage / "credentials", wifi())
+      validate_credentials(stage)
+      unpack(stage / "app")
+      parked()
+      stage.rename(root)
+    return
+
+  check(checked(checked(root, True) / "owner").read_bytes() == OWNER)
+  app, previous = root / "app", root / "previous"
+  with open(root / "manage.lock", "a", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW, 0o600)) as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    parked()
+    if not app.exists():
+      if action != "install":
+        return
+      validate_credentials(root)
+      check(not (root / "enabled").exists())
+      with tempfile.TemporaryDirectory(dir=root) as tmp:
+        new = Path(tmp) / "app"
+        unpack(new)
+        parked()
+        if not (root / "options").exists():
+          (root / "options").write_bytes(b"")
+        new.rename(app)
+      return
+
+    old = app_version(app)
+    if action == "rollback":
+      check(old == VERSION and app_version(previous) in ("0.9.5", "0.9.12"))
+      validate_credentials(root)
+      (previous / ".hold").touch()
+      activate(root, previous, app_version(previous))
+      return
+    if old == VERSION or (action == "auto" and (app / ".hold").exists()):
+      return
+    check(old in ("0.9.5", "0.9.12") and action in ("auto", "update"))
+    validate_credentials(root)
+    options = checked(root / "options").read_text().split()
+    check(set(options) <= {"--gps", "--nav-route", "--history", "--trip-history"})
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+      new = Path(tmp) / "app"
+      unpack(new)
+      parked()
+      if previous.exists():
+        checked(previous, True)
+        check(app_version(previous) != "unknown")
+        previous.rename(Path(tmp) / "old")
+      new.rename(previous)
+      activate(root, previous, VERSION)
+
+
+if __name__ == "__main__":
+  check(os.getuid() != 0 and Path("/AGNOS").is_file())
+  os.umask(0o077)
+  os.nice(15)
+  if sys.argv[1] == "auto":
+    time.sleep(2)  # Let manager publish the new offroad state.
+  install(sys.argv[1])

@@ -40,6 +40,10 @@ def main():
   # a thread waiting for the GIL takes it from the one holding it after this long
   sys.setswitchinterval(0.001)
 
+  if COMMA_HARDWARE:
+    from openpilot.selfdrive.ui.sunnypilot.commalive import auto_update
+    ui_state.add_offroad_transition_callback(auto_update)
+
   gui_app.init_window("UI")
   if BIG_UI:
     MainLayout()

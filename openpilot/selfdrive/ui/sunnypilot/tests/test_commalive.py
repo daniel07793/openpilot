@@ -80,3 +80,21 @@ class TestCommaLiveSetting(OpenpilotTestCase):
     start.symlink_to(start.with_suffix(".backup"))
     self.setting.set_enabled(True)
     self.assertFalse(self.flag.exists())
+
+  def test_auto_upgrade_preserves_disabled_state(self):
+    with patch.object(commalive, "start_job") as job:
+      commalive.auto_update()
+      job.assert_not_called()
+      self.install()
+      with patch.object(self.state, "is_offroad", lambda: False):
+        commalive.auto_update()
+      job.assert_not_called()
+      commalive.auto_update()
+      job.assert_called_once_with("auto")
+      self.assertFalse(self.flag.exists())
+      for marker in (".hold", ".custin-0.9.13"):
+        path = self.root / "app" / marker
+        path.touch()
+        commalive.auto_update()
+        path.unlink()
+      job.assert_called_once_with("auto")

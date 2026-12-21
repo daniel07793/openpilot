@@ -1214,3 +1214,107 @@ msgstr ""
 #: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
 msgid "Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."
 msgstr ""
+
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "Install and pair"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Private pairing URL"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Hide"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Download the public CA on the Box"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check SHA-256 before trusting"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Show pairing URL"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "On the Box, import the CA before pairing."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "1. Public CA"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "2. Pairing URL"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore previous version"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Update to 0.9.13"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Enable separately in Device settings."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Preparing CommaLive…"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Connect to private Wi-Fi first."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Creates local keys. Auto-start stays off."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Install"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Ready. Restart after setup."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check the switch in Device settings."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Continue"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore the previous service?"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Auto-update will pause. Pairing stays saved."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Restore"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Use the original public CA."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "This installation uses an external CA."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Setup did not finish."
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Check Wi-Fi, time and offroad status."
+msgstr ""

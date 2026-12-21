@@ -1,4 +1,4 @@
-"""Offroad control of the separately installed CommaLive viewer."""
+"""Offroad control of the CommaLive viewer."""
 import fcntl
 import os
 import time
@@ -86,3 +86,48 @@ class CommaLiveSetting:
       cloudlog.warning("Could not update CommaLive startup setting")
     finally:
       self.refresh(force=True)
+
+
+def setup_available() -> bool:
+  return _parked() and ui_state.params.get_bool("IsOffroad")
+
+
+def auto_update():
+  # Called only at UI startup and on driving-state transitions. Never run the installer in the UI thread.
+  try:
+    if not ui_state.is_offroad() or not (ROOT / "app").is_dir() or (ROOT / "app/.hold").exists():
+      return
+    if not (ROOT / "app/.custin-0.9.13").is_file():
+      start_job("auto")
+  except (OSError, RuntimeError):
+    cloudlog.warning("Could not schedule CommaLive maintenance")
+
+
+def start_job(action: str):
+  from concurrent.futures import Future
+  import subprocess
+  import sys
+  import threading
+  from openpilot.common.basedir import BASEDIR
+
+  result: Future[bool] = Future()
+
+  def worker():
+    try:
+      command = [sys.executable, "-B", "-m", "openpilot.sunnypilot.system.commalive.install", action]
+      run = subprocess.run(command, cwd=BASEDIR, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+      if run.returncode != 0:
+        cloudlog.warning("CommaLive maintenance did not complete")
+      result.set_result(run.returncode == 0)
+    except (OSError, subprocess.TimeoutExpired):
+      result.set_result(False)
+
+  threading.Thread(target=worker, daemon=True).start()
+  return result
+
+
+def open_setup():
+  if setup_available():
+    from openpilot.selfdrive.ui.sunnypilot.commalive_setup import SetupDialog
+    from openpilot.system.ui.lib.application import gui_app
+    gui_app.push_widget(SetupDialog())
