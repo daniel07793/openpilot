@@ -1,9 +1,10 @@
-"""Offroad control of the CommaLive viewer."""
+"""Control of the CommaLive viewer. Everything but pairing is offroad only."""
 import fcntl
 import os
 import time
 from pathlib import Path
 
+from opendbc.car.structs import car
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.utils import atomic_write
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -11,6 +12,7 @@ from openpilot.sunnypilot.system.commalive.bundle import MARKER
 from openpilot.system.ui.lib.multilang import tr
 
 ROOT = Path("/data/commalive")
+MAX_AGE = 1.  # seconds
 
 
 def _owned(path: Path) -> bool:
@@ -93,6 +95,23 @@ def setup_available() -> bool:
   return _parked() and ui_state.params.get_bool("IsOffroad")
 
 
+def _stopped_in_park() -> bool:
+  # Missing, invalid or stale messages count as moving. MADS stays enabled but paused in Park after a drive, so check that it is not steering.
+  sm = ui_state.sm
+  now = time.monotonic()
+  if not ui_state.started or not all(sm.valid[s] and now - sm.recv_time[s] < MAX_AGE for s in ("carState", "selfdriveState", "selfdriveStateSP")):
+    return False
+  if sm["selfdriveState"].enabled or sm["selfdriveStateSP"].mads.active:
+    return False
+  CS = sm["carState"]
+  return CS.gearShifter == car.CarState.GearShifter.park and CS.standstill and abs(CS.vEgo) < 0.1
+
+
+def pairing_available() -> bool:
+  # The AI Box may only have power with the vehicle on. Installing and updating still use setup_available.
+  return _stopped_in_park() or setup_available()
+
+
 def auto_update():
   # Called only at UI startup and on driving-state transitions. Never run the installer in the UI thread.
   try:
@@ -128,7 +147,7 @@ def start_job(action: str):
 
 
 def open_setup():
-  if setup_available():
+  if pairing_available():
     from openpilot.selfdrive.ui.sunnypilot.commalive_setup import SetupDialog
     from openpilot.system.ui.lib.application import gui_app
     gui_app.push_widget(SetupDialog())

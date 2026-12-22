@@ -11,7 +11,7 @@ FILES = (
   "web/cockpit.js", "web/cockpit.css", "web/index.html", "web/icon.svg", "web/app.js", "web/style.css", "web/devices.js", "web/sw.js",
   "web/manifest.webmanifest", "web/icon-180.png", "web/icon-192.png", "web/icon-512.png",
 )
-VERSION = "0.9.17"
+VERSION = "0.9.20"
 MARKER = f".custin-{VERSION}"
 BUNDLE = Path(__file__).with_name(f"vehicle-{VERSION}.tar.gz")
 

@@ -18,9 +18,7 @@ class TestPairing(TestCase):
     self.addCleanup(self.stack.close)
     self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
     (self.root / "owner").write_bytes(install.OWNER)
-    self.flag = self.root / "offroad"
-    self.flag.write_bytes(b"1")
-    self.stack.enter_context(patch.object(install, "OFFROAD", self.flag))
+    self.allowed = True
     self.stack.enter_context(patch.object(install, "app_version", return_value=install.VERSION))
     self.start = self.stack.enter_context(patch.object(pairing.subprocess, "Popen"))
 
@@ -29,7 +27,7 @@ class TestPairing(TestCase):
     self.writer = self.stack.enter_context(os.fdopen(write, "wb", buffering=0))
     self.process = Mock(stdin=io.BytesIO(), stdout=os.fdopen(read, "rb", buffering=0))
     self.start.return_value = self.process
-    session = pairing.Pairing(self.root)
+    session = pairing.Pairing(self.root, lambda: self.allowed)
     self.stack.callback(session.close)
     return session
 
@@ -53,10 +51,10 @@ class TestPairing(TestCase):
       self.writer.write(self.ready + json.dumps({"event": event}).encode() + b"\n")
       self.assertEqual(session.poll(), event)
       self.assertFalse(session.code)
-    for reason in ("wifi", "busy", "credentials", "internal", "unexpected"):
+    for reason in ("wifi", "busy", "credentials", "parked", "internal", "unexpected"):
       session = self.session()
       self.writer.write(json.dumps({"event": "error", "reason": reason}).encode() + b"\n")
-      self.assertEqual(session.poll(), reason if reason in ("wifi", "busy", "credentials") else "error")
+      self.assertEqual(session.poll(), reason if reason in ("wifi", "busy", "credentials", "parked") else "error")
 
   def test_reject_invalid_input(self):
     for payload in (self.ready.replace(b"012345", b"12345"), self.ready.replace(b"012345", b"12345A"),
@@ -87,16 +85,16 @@ class TestPairing(TestCase):
       self.assertFalse(session.code)
       self.assertTrue(self.process.stdin.closed)
 
-  def test_onroad_before_and_during_session(self):
-    self.flag.write_bytes(b"0")
+  def test_not_allowed_before_and_during_session(self):
+    self.allowed = False
     with self.assertRaises(ValueError):
-      pairing.Pairing(self.root)
+      pairing.Pairing(self.root, lambda: self.allowed)
     self.start.assert_not_called()
-    self.flag.write_bytes(b"1")
+    self.allowed = True
     session = self.session()
     self.writer.write(self.ready)
     self.assertIsNone(session.poll())
-    self.flag.write_bytes(b"0")
+    self.allowed = False
     self.assertEqual(session.poll(), "error")
     self.assertFalse(session.code)
     self.assertTrue(self.process.stdin.closed)

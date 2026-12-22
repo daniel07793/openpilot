@@ -14,7 +14,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
-from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, open_setup, setup_available
+from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, open_setup, pairing_available
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -185,7 +185,7 @@ class DeviceLayoutMici(NavScroller):
                                      description=tr("Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."))
     self._commalive_toggle.set_enabled(self._commalive.can_edit)
     viewer_setup = BigButton("CommaLive", tr("Install and pair"))
-    viewer_setup.set_enabled(setup_available)
+    viewer_setup.set_enabled(pairing_available)
     viewer_setup.set_click_callback(open_setup)
     record_front = BigParamControl("record & upload cabin camera", "RecordFront",
                                    description_icon=gui_app.texture("icons_mici/settings/device/cameras.png", 64, 64),

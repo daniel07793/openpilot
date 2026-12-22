@@ -1,12 +1,14 @@
 import fcntl
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.ui.sunnypilot import commalive
+from openpilot.selfdrive.ui.sunnypilot import commalive, commalive_setup
 
 
 class TestCommaLiveSetting(OpenpilotTestCase):
@@ -98,3 +100,93 @@ class TestCommaLiveSetting(OpenpilotTestCase):
         commalive.auto_update()
         path.unlink()
       job.assert_called_once_with("auto")
+
+
+class TestPairingAvailable(OpenpilotTestCase):
+  SERVICES = ("carState", "selfdriveState", "selfdriveStateSP")
+
+  def setUp(self):
+    self.car = SimpleNamespace(gearShifter=car.CarState.GearShifter.park, standstill=True, vEgo=0.)
+    self.sm = MagicMock(valid=dict.fromkeys(self.SERVICES, True), recv_time=dict.fromkeys(self.SERVICES, time.monotonic() + 60))
+    self.selfdrive, self.mads = SimpleNamespace(enabled=False), SimpleNamespace(enabled=False, active=False)
+    self.sm.__getitem__.side_effect = {"carState": self.car, "selfdriveState": self.selfdrive,
+                                       "selfdriveStateSP": SimpleNamespace(mads=self.mads)}.__getitem__
+    self.state = SimpleNamespace(ignition=True, engaged=False, started=True, is_offroad=lambda: not self.state.started, params=Params(), sm=self.sm)
+    self.state.params.put_bool("IsOffroad", False, block=True)
+    self.enterContext(patch.object(commalive, "ui_state", self.state))
+
+  def test_stopped_in_park(self):
+    self.assertTrue(commalive.pairing_available())
+    self.assertFalse(commalive.setup_available())
+    self.assertFalse(commalive.CommaLiveSetting().can_edit())
+
+  def test_moving_engaged_or_other_gear(self):
+    gears = car.CarState.GearShifter
+    for target, field, values in ((self.car, "gearShifter", (gears.unknown, gears.drive, gears.neutral, gears.reverse)),
+                                  (self.car, "standstill", (False,)), (self.car, "vEgo", (0.1, -0.1, 5.)),
+                                  (self.selfdrive, "enabled", (True,)), (self.mads, "active", (True,)),
+                                  (self.state, "started", (False,))):
+      for value in values:
+        with self.subTest(field=field, value=value), patch.object(target, field, value):
+          self.assertFalse(commalive.pairing_available())
+    self.assertTrue(commalive.pairing_available())
+
+  def test_mads_paused_in_park(self):
+    # The usual state after a drive.
+    self.mads.enabled = self.state.engaged = True
+    self.assertTrue(commalive.pairing_available())
+    self.assertFalse(commalive.setup_available())
+
+  def test_missing_or_stale_messages(self):
+    for service in self.SERVICES:
+      for messages, value in ((self.sm.valid, False), (self.sm.recv_time, 0.), (self.sm.recv_time, time.monotonic() - commalive.MAX_AGE)):
+        with self.subTest(service=service, value=value), patch.dict(messages, {service: value}):
+          self.assertFalse(commalive.pairing_available())
+    self.assertTrue(commalive.pairing_available())
+
+  def test_offroad(self):
+    self.state.started = self.state.ignition = False
+    self.assertFalse(commalive.pairing_available())
+    self.state.params.put_bool("IsOffroad", True, block=True)
+    self.assertTrue(commalive.pairing_available() and commalive.setup_available())
+
+
+class TestSetupDialog(OpenpilotTestCase):
+  def setUp(self):
+    self.maintenance, self.pairing = False, True
+    self.enterContext(patch.object(commalive, "setup_available", lambda: self.maintenance))
+    self.enterContext(patch.object(commalive, "pairing_available", lambda: self.pairing))
+    self.job = self.enterContext(patch.object(commalive, "start_job"))
+    self.session = self.enterContext(patch.object(commalive_setup, "Pairing"))
+    self.session.return_value.poll.return_value = None
+    self.enterContext(patch.object(commalive_setup, "device", MagicMock(awake=True)))
+    self.enterContext(patch.object(commalive_setup, "gui_app", MagicMock()))
+    self.enterContext(patch.object(commalive_setup.install, "wifi"))
+    self.dialog = commalive_setup.SetupDialog()
+    self.enterContext(patch.object(self.dialog, "_refresh"))
+
+  def test_only_pairing_while_onroad(self):
+    for action in ("install", "update", "rollback", "confirm", "wait"):
+      self.dialog._go("home")
+      self.dialog._go(action)
+      self.assertEqual(self.dialog.page, "closed")
+    self.job.assert_not_called()
+    self.dialog._go("pair")
+    self.dialog._update_state()
+    self.assertEqual(self.dialog.page, "pair")
+    self.session.assert_called_once_with(commalive.ROOT, commalive.pairing_available)
+
+  def test_leaving_park_ends_pairing(self):
+    self.dialog._go("pair")
+    self.pairing = False
+    self.dialog._update_state()
+    self.assertEqual(self.dialog.page, "closed")
+    self.assertIsNone(self.dialog.pairing)
+    self.session.return_value.close.assert_called_once_with()
+
+  def test_maintenance_offroad(self):
+    self.maintenance = True
+    for action in ("install", "update", "rollback"):
+      self.dialog._go(action)
+      self.assertEqual(self.dialog.page, "wait")
+      self.job.assert_called_with(action)

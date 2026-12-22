@@ -69,9 +69,7 @@ class TestViewer(TestCase):
   def test_upgrade_legacy_without_ca_and_restore(self):
     setup.install("install", self.root)
     app = self.root / "app"
-    for name in setup.PAIR_FILES:
-      (app / name).unlink()
-    (app / setup.MARKER).rename(app / ".custin-0.9.13")
+    self.make_previous(app, "0.9.13")
     (self.root / "credentials/CommaLive-CA.crt").unlink()
     (self.root / "enabled").write_text("1")
     (self.root / "options").write_text("--gps --history")
@@ -97,15 +95,39 @@ class TestViewer(TestCase):
     self.assertEqual(setup.app_version(app), "unknown")
 
   def make_previous(self, app, version="0.9.14"):
-    # Older payloads are no longer bundled. Register a stand-in for the one file that identifies them.
-    data = f"# {version}\n".encode()
-    (app / "telemetry.py").write_bytes(data)
+    # Older payloads are no longer bundled. Register stand-ins for the files that identify them.
+    def stand_in(name, text):
+      (app / name).write_text(text)
+      return hashlib.sha256(text.encode()).hexdigest()
+
     (app / setup.MARKER).unlink(missing_ok=True)
-    self.stack.enter_context(patch.dict(setup.TELEMETRY, {hashlib.sha256(data).hexdigest(): version}))
+    self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", "# old supervisor\n"): "0.9.13"}))
+    if version == "0.9.13":
+      for name in setup.PAIR_FILES:
+        (app / name).unlink()
+      return
+    self.stack.enter_context(patch.dict(setup.HELPERS, {"0.9.13": (stand_in("vehicle/pair.py", "# old helper\n"), setup.PYSRP)}))
+    self.stack.enter_context(patch.dict(setup.TELEMETRY, {stand_in("telemetry.py", f"# {version}\n"): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.17")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16"})
+    self.assertEqual(setup.VERSION, "0.9.20")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17"})
+    self.assertEqual(setup.GPS_OFF_BY_DEFAULT, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
+
+  def test_mixed_releases_are_not_recognized(self):
+    setup.install("install", self.root)
+    app = self.root / "app"
+    names = ("vehicle/watch.py", "vehicle/pair.py", "telemetry.py")
+    current = {name: (app / name).read_bytes() for name in names}
+    self.make_previous(app, "0.9.16")
+    old = {name: (app / name).read_bytes() for name in names}
+    self.assertEqual(setup.app_version(app), "0.9.16")
+    for name in names:
+      with self.subTest(name=name):
+        (app / name).write_bytes(current[name])
+        # Only the telemetry of 0.9.20 also belongs to an older release.
+        self.assertEqual(setup.app_version(app), "0.9.17" if name == "telemetry.py" else "unknown")
+        (app / name).write_bytes(old[name])
 
   def test_upgrade_pairing_release_and_restore(self):
     setup.install("install", self.root)
@@ -149,7 +171,7 @@ class TestViewer(TestCase):
   def test_upgrade_from_gps_default_keeps_choice(self):
     setup.install("install", self.root)
     app, options = self.root / "app", self.root / "options"
-    for version in ("0.9.15", "0.9.16"):
+    for version in ("0.9.15", "0.9.16", "0.9.17"):
       self.make_previous(app, version)
       for choice in ("", "--history", "--gps --history"):
         with self.subTest(version=version, choice=choice):

@@ -26,13 +26,14 @@ OFFROAD = Path("/data/params/d/IsOffroad")
 OWNER = b"CommaLive Box v1\n"
 # The owner wants vehicle GPS offered to paired boxes by default. Route, history and trips stay opt-in.
 DEFAULT_OPTIONS = "--gps"
-DIGEST = "4ee6d6ed0d9f2bacc3b6fefc477d9f31fbd92e30f92e9574c0a3d5bb9ad152a4"
+DIGEST = "4137cdcbe9f00e9b228c051dc6fa214d8697e73c548440aba70ade78c370a83b"
 WATCH = {
   "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
   "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
   "e19c970054d844b51dcc6992477f5fa0927afa91375ed9b24c51762af85b0a3f": "0.9.13",
+  "3ce1c898e5848fef82d9361a91c8ddca9dd8190a3190ea3515fb5291533667d9": "0.9.20",
 }
-# Releases from 0.9.13 on share a supervisor, and from 0.9.14 on the pairing helper.
+# 0.9.13 to 0.9.17 share a supervisor, and 0.9.14 to 0.9.17 the pairing helper. 0.9.20 kept the 0.9.17 telemetry.
 TELEMETRY = {
   "136805b18d4a314dbc0aa9f0e0fe9f112495082774ff65daad71dbb3e0cef332": "0.9.14",
   "14e1c89e5d4119903fe76965dfbb19dd3cf27ae18a8c8f4930046e02c90540c3": "0.9.15",
@@ -41,10 +42,13 @@ TELEMETRY = {
 }
 PREVIOUS_VERSIONS = frozenset((*WATCH.values(), *TELEMETRY.values())) - {VERSION}
 # These left GPS off by default. On any later release, a missing flag is the owner's choice.
-GPS_OFF_BY_DEFAULT = frozenset((*WATCH.values(), "0.9.14"))
-PAIR_FILES = {
-  "vehicle/pair.py": "288cfd3d396d6f12cc608f25888d9504aa7dd4d5cfde50b9b2581797c1b1a8d3",
-  "vehicle/_pysrp.py": "e64340e133bc49fd5b33357f31802484a9a47176712c5bd2e956fe6f161d5611",
+GPS_OFF_BY_DEFAULT = frozenset(("0.9.5", "0.9.12", "0.9.13", "0.9.14"))
+PAIR_FILES = ("vehicle/pair.py", "vehicle/_pysrp.py")
+PYSRP = "e64340e133bc49fd5b33357f31802484a9a47176712c5bd2e956fe6f161d5611"
+# Pairing files by the release that introduced their supervisor.
+HELPERS = {
+  "0.9.13": ("288cfd3d396d6f12cc608f25888d9504aa7dd4d5cfde50b9b2581797c1b1a8d3", PYSRP),
+  "0.9.20": ("36701bc9d3e02ea077b752fdb9adc314431b54246e9fa52dde457387ab18f4c0", PYSRP),
 }
 NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
@@ -75,17 +79,20 @@ def app_version(app: Path) -> str:
   watch = checked(checked(checked(app, True) / "vehicle", True) / "watch.py")
   check(watch.stat().st_size < 128 * 1024)
   version = WATCH.get(hashlib.sha256(watch.read_bytes()).hexdigest(), "unknown")
-  if version != "0.9.13" or not any(os.path.lexists(app / name) for name in PAIR_FILES):
+  if version not in HELPERS or (version == "0.9.13" and not any(os.path.lexists(app / name) for name in PAIR_FILES)):
     return version
   # Never run a partial or unrecognized helper.
-  for name, digest in PAIR_FILES.items():
+  for name, digest in zip(PAIR_FILES, HELPERS[version], strict=True):
     path = app / name
     if not path.exists() or checked(path).stat().st_size > 128 * 1024 or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
       return "unknown"
   telemetry = app / "telemetry.py"
   if not telemetry.exists() or checked(telemetry).stat().st_size > 128 * 1024:
     return "unknown"
-  return TELEMETRY.get(hashlib.sha256(telemetry.read_bytes()).hexdigest(), "unknown")
+  release = TELEMETRY.get(hashlib.sha256(telemetry.read_bytes()).hexdigest(), "unknown")
+  if version == "0.9.13":
+    return release
+  return version if release == "0.9.17" else "unknown"
 
 
 def openssl(*args: str) -> str:

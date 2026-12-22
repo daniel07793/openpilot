@@ -1342,5 +1342,13 @@ msgid "Setup did not finish."
 msgstr "設定未完成。"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
-msgid "Check Wi-Fi, time and offroad status."
-msgstr "請檢查 Wi-Fi、時鐘並確認已熄火。"
+msgid "Check Wi-Fi and time. Keep the vehicle parked."
+msgstr "請檢查 Wi-Fi 與時鐘，並保持停車。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Keep the vehicle in Park until pairing is done."
+msgstr "配對完成前請保持停車（P）。"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive_setup.py
+msgid "Turn the vehicle off to install or update."
+msgstr "請先熄火再安裝或更新。"

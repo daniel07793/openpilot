@@ -1,4 +1,4 @@
-"""Offroad setup for both comma displays. Pairing data is shown only on explicit request."""
+"""Setup for both comma displays. Only pairing is offered while parked with the vehicle on. Pairing data is shown only on explicit request."""
 from concurrent.futures import Future
 
 import raylib_nb as rl
@@ -16,6 +16,11 @@ MUTED = rl.Color(179, 198, 212, 255)
 BLUE = rl.Color(19, 100, 190, 255)
 PANEL = rl.Color(41, 53, 68, 255)
 DARK = rl.Color(13, 19, 27, 255)
+MAINTENANCE = ("install", "update", "rollback", "confirm", "wait")  # offroad only
+
+
+def allowed(page: str) -> bool:
+  return commalive.setup_available() if page in MAINTENANCE else commalive.pairing_available()
 
 
 class SetupDialog(Widget):
@@ -56,7 +61,7 @@ class SetupDialog(Widget):
 
   def _go(self, action: str):
     self._clear()
-    if action == "close" or not commalive.setup_available():
+    if action == "close" or not allowed(action):
       self.page = "closed"
       if gui_app.get_active_widget() is self:
         gui_app.pop_widget()
@@ -71,7 +76,7 @@ class SetupDialog(Widget):
         self.job = commalive.start_job(action)
         self.page = "wait"
       elif action == "pair":
-        self.pairing = Pairing(commalive.ROOT)
+        self.pairing = Pairing(commalive.ROOT, commalive.pairing_available)
         device.set_override_interactive_timeout(180)
     except Exception:
       # Never include input values or an exception containing credentials in UI logs.
@@ -79,7 +84,7 @@ class SetupDialog(Widget):
       self.page = "error"
 
   def _update_state(self):
-    if not commalive.setup_available() or not device.awake:
+    if not allowed(self.page) or not device.awake:
       self._go("close")
     elif self.page == "wait" and self.job is not None and self.job.done():
       self._go("done" if self.job.result() else "error")
@@ -140,11 +145,16 @@ class SetupDialog(Widget):
     self._text("CommaLive", 16, 12, 29, 240)
     self._text(self.version or install.VERSION, 276, 18, 19, 115, MUTED)
     self._button("close", tr("Close"), 397, 6, 123)
-    if self.page == "home" and self.version:
+    maintenance = commalive.setup_available()
+    if self.page == "home" and not maintenance and self.version != install.VERSION:
+      self._text(tr("Turn the vehicle off to install or update."), 16, 85, 21, 504, MUTED)
+    elif self.page == "home" and self.version:
       if self.version == install.VERSION:
         self._text(tr("Connect the AI Box to the same Wi-Fi."), 16, 65, 21, 504, MUTED)
         self._button("pair", tr("Show pairing code"), 16, 105, 504, True)
-        if self.rollback:
+        if not maintenance:
+          self._text(tr("Keep the vehicle in Park until pairing is done."), 16, 190, 20, 500, MUTED)
+        elif self.rollback:
           self._button("confirm", tr("Restore previous version"), 16, 173, 504)
         else:
           self._text(tr("Enable separately in Device settings."), 16, 190, 20, 500, MUTED)
@@ -164,9 +174,10 @@ class SetupDialog(Widget):
         "expired": (tr("Pairing code expired."), tr("Request a new code."), "pair", tr("Show pairing code")),
         "locked": (tr("Three attempts failed."), tr("This code is no longer valid."), "home", tr("Back")),
         "wifi": (tr("Wi-Fi unavailable."), tr("Connect the AI Box to the same Wi-Fi."), "home", tr("Back")),
+        "parked": (tr("Setup did not finish."), tr("Keep the vehicle in Park until pairing is done."), "home", tr("Back")),
         "busy": (tr("CommaLive is busy."), tr("Try again later."), "home", tr("Back")),
         "credentials": (tr("Check the vehicle certificate."), tr("Pairing failed."), "home", tr("Back")),
-        "error": (tr("Setup did not finish."), tr("Check Wi-Fi, time and offroad status."), "home", tr("Back")),
+        "error": (tr("Setup did not finish."), tr("Check Wi-Fi and time. Keep the vehicle parked."), "home", tr("Back")),
       }[self.page]
       self._text(text, 16, 72, 24, 504)
       self._text(detail, 16, 116, 20, 504, MUTED)

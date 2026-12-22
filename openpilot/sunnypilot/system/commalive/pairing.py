@@ -1,4 +1,4 @@
-"""Offroad-only CommaLive pairing window. The helper owns the lock, network and credentials."""
+"""CommaLive pairing window. The helper owns the lock, network and credentials, and checks the vehicle state itself."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 from openpilot.sunnypilot.system.commalive import install
 
@@ -24,8 +25,9 @@ def _reap(process: subprocess.Popen):
 
 
 class Pairing:
-  def __init__(self, root: Path):
-    install.parked()
+  def __init__(self, root: Path, allowed: Callable[[], bool]):
+    self._allowed = allowed
+    install.check(allowed())
     app = install.checked(root, True) / "app"
     install.check(install.checked(root / "owner").read_bytes() == install.OWNER and install.app_version(app) == install.VERSION)
     self.code = ""
@@ -68,7 +70,7 @@ class Pairing:
         return None
     if self.code and event in ("paired", "expired", "locked"):
       return event
-    if event == "error" and data.get("reason") in ("wifi", "busy", "credentials"):
+    if event == "error" and data.get("reason") in ("wifi", "busy", "credentials", "parked"):
       return data["reason"]
     return "error"
 
@@ -76,7 +78,7 @@ class Pairing:
     if self._closed:
       return "error"
     try:
-      install.parked()
+      install.check(self._allowed())
       result = self._read()
     except (OSError, ValueError, RecursionError):
       result = "error"
