@@ -29,6 +29,14 @@ V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
 
+# The camera can place a lead up to half as far again as it is, mostly at night. A radar object it has
+# already confirmed is then given up for one further away, or for the camera's own distance.
+HOLD_MIN_RATIO = 0.6  # of the camera's distance
+HOLD_MIN_DIST = 6.  # m, difference that is always accepted
+HOLD_MAX_LAT = 1.  # m
+HOLD_MAX_SPEED = 3.  # m/s
+LEAD_BRAKE = 2.5  # m/s^2, how hard the planner expects a lead to stop
+
 
 class KalmanParams:
   def __init__(self, dt: float):
@@ -137,6 +145,24 @@ def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks
     return None
 
 
+def hold_track(lead: capnp._DynamicStructReader, held: Track | None, matched: Track | None) -> Track | None:
+  """Keep following a confirmed object while the camera's lead still fits it. Never to brake less."""
+  vision_dist = lead.x[0] - RADAR_TO_CAMERA
+  if held is None or held is matched or held.dRel <= 0.:
+    return matched
+
+  # a slower lead can need more room than a nearer one, so compare where each would come to a stop
+  dist, speed = (vision_dist, lead.v[0]) if matched is None else (matched.dRel, matched.vLead)
+  if held.dRel >= dist or held.dRel + held.vLead ** 2 / (2 * LEAD_BRAKE) > dist + speed ** 2 / (2 * LEAD_BRAKE):
+    return matched
+
+  # in a bend the lateral offset grows with the square of the distance
+  y_lead = -lead.y[0] * min(1., held.dRel / max(vision_dist, 1.)) ** 2
+  fits = (held.dRel > min(HOLD_MIN_RATIO * vision_dist, vision_dist - HOLD_MIN_DIST)
+          and abs(held.yRel - y_lead) < HOLD_MAX_LAT and abs(held.vLead - lead.v[0]) < HOLD_MAX_SPEED)
+  return held if fits else matched
+
+
 def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: float, model_v_ego: float, lead_prob: float):
   lead_v_rel_pred = lead_msg.v[0] - model_v_ego
   return {
@@ -156,10 +182,10 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
-             low_speed_override: bool = True) -> dict[str, Any]:
+             low_speed_override: bool = True, held: Track | None = None) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
-    track = match_vision_to_track(v_ego, lead_msg, tracks)
+    track = hold_track(lead_msg, held, match_vision_to_track(v_ego, lead_msg, tracks))
   else:
     track = None
 
@@ -210,6 +236,13 @@ class RadarD:
 
     self.ready = False
 
+    # only where the radar gives every object an identity and a position across the lane
+    self.hold_leads = bool(CP_SP.flags & HyundaiFlagsSP.RADAR_OBJECT_LIST) if CP.brand == "hyundai" else False
+    self.held_ids = [-1, -1]
+
+  def _held(self, i: int) -> Track | None:
+    return self.tracks.get(self.held_ids[i]) if self.hold_leads else None
+
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
 
@@ -257,10 +290,14 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
-                                          self.CP, self.CP_SP, low_speed_override=True)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x,
-                                          self.CP, self.CP_SP, low_speed_override=False)
+      leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[i], model_v_ego, self.lead_prob_filters[i].x,
+                        self.CP, self.CP_SP, low_speed_override=i == 0, held=self._held(i)) for i in range(2)]
+      self.radar_state.leadOne, self.radar_state.leadTwo = leads
+      for i, lead in enumerate(leads):
+        if not lead['present']:
+          self.held_ids[i] = -1
+        elif lead['radar'] and lead['modelProb'] > .5:  # a low speed lead without the camera's confirmation is not held
+          self.held_ids[i] = lead['radarTrackId']
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
