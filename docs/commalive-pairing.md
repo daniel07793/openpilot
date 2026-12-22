@@ -1,6 +1,19 @@
 # custin 與 CommaLive 車端服務
 
-六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，配對方式不變。
+六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，custin17 內建 0.9.17，配對方式不變。
+
+## 0.9.17 決定來源
+
+「專業數據」的決定來源原本只在 openpilot 控制縱向時顯示。0.9.17 起，未控制時改顯示「原廠 SCC」或「駕駛（油門／煞車／滑行）」。車輛參數確認為原廠巡航時才標示 SCC，無法判斷或靜止且未踩踏板時留白。車端套件取自 CommaLive 的 be7c4e8。只供顯示，不發布訊息、不送 CAN、不寫 Params。從 0.9.15、0.9.16 更新時不變更任何選項，也可回復上一版。
+
+另讀取下列既有欄位，更名或改變語意前請先通知 CommaLive。
+
+| 資料 | 訊息欄位 |
+| --- | --- |
+| 原廠巡航 | `carParams.pcmCruise`、`openpilotLongitudinalControl`。另從 Params 的 `CarParams` 讀取一次（唯讀） |
+| 巡航與踏板 | `carState.cruiseState.enabled`、`gasPressed`、`brakePressed`、`vEgo`，`carControl.longActive` |
+
+0.9.17 APK 的新導航、多條路線、即時路況和隧道推算都在盒子端，不需要車端配合。盒子搭配 0.9.16 車端時仍可使用，只是沒有新的決定來源。
 
 ## 0.9.16 專業數據版面
 
@@ -40,7 +53,7 @@
 
 ## 車端 GPS 權限
 
-custin15 起，在 comma 4 上全新安裝時預設開放車端 GPS（`--gps`）。從 0.9.14 或更早版本更新時也會加上一次，其餘選項不變。從 0.9.15 更新時不變更任何選項。座標只在區網內經 HTTPS 提供給已配對且主動要求的盒子，AI Box 還需開啟「車端 GPS」才會收到。APK 0.9.16 起這個開關預設開啟，定位中斷時改用盒子 GPS。先前手動選過的設定會保留。導航路線（`--nav-route`）、道路歷史（`--history`）和行程分析（`--trip-history`）仍預設關閉。
+custin15 起，在 comma 4 上全新安裝時預設開放車端 GPS（`--gps`）。從 0.9.14 或更早版本更新時也會加上一次，其餘選項不變。從 0.9.15 或之後的版本更新時不變更任何選項。座標只在區網內經 HTTPS 提供給已配對且主動要求的盒子，AI Box 還需開啟「車端 GPS」才會收到。APK 0.9.16 起這個開關預設開啟，定位中斷時改用盒子 GPS。先前手動選過的設定會保留。導航路線（`--nav-route`）、道路歷史（`--history`）和行程分析（`--trip-history`）仍預設關閉。
 
 comma 4 畫面沒有這項開關。要關閉時，從電腦執行 `./vehicle.sh install <主機>` 並只列出要保留的選項。用 `cat /data/commalive/options` 可查看目前設定。之後同版本的自動更新檢查不會再加回。
 
@@ -51,4 +64,4 @@ comma 4 畫面沒有這項開關。要關閉時，從電腦執行 `./vehicle.sh 
 - CommaLive 維護車端 `vehicle/pair.py`、`vehicle/_pysrp.py`、探索、限制嘗試、憑證交換、Android 儲存與回覆。僅在使用者要求配對時，helper 才會使用私人 Wi-Fi 的 UDP/TCP 38770。原有串流及已配對探索仍使用 8767 和 38767。
 - custin 在 `/data/commalive/app` 以一般使用者執行 `python3 -I -B vehicle/pair.py`，helper 自行取得 `manage.lock`。安裝、啟用或自動更新均不啟動配對。程式不接入 manager、模型或控制器。
 - stdout 為單行 JSON，每行最多 512 bytes。10 秒內收到 `ready` 事件，`code` 為六個 ASCII 數字組成的字串，`ttl` 為 120 秒。UI 以單調時鐘倒數。收到 `paired` 才顯示成功，`expired` 或 `locked` 需重新取碼。`error` 支援 `wifi`、`busy`、`credentials`，其餘顯示一般錯誤。取消時關閉 stdin，回收子程序。輸出不進日誌。
-- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 至 0.9.16 共用監看程式，先以兩個配對模組的 SHA-256 區分 0.9.13，再以 `telemetry.py` 區分 0.9.14 至 0.9.16。自行改過這些檔案的安裝會顯示為不支援的版本，不會被覆寫。更新支援 0.9.5、0.9.12、0.9.13、0.9.14、0.9.15，保留原有 credentials、enabled 和 options，僅在從 0.9.14 或更早版本更新時補上一次 `--gps`。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。
+- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 至 0.9.17 共用監看程式，先以兩個配對模組的 SHA-256 區分 0.9.13，再以 `telemetry.py` 區分 0.9.14 至 0.9.17。自行改過這些檔案的安裝會顯示為不支援的版本，不會被覆寫。更新支援 0.9.5、0.9.12、0.9.13、0.9.14、0.9.15、0.9.16，保留原有 credentials、enabled 和 options，僅在從 0.9.14 或更早版本更新時補上一次 `--gps`。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。

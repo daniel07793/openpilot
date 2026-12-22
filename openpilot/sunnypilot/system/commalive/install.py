@@ -26,7 +26,7 @@ OFFROAD = Path("/data/params/d/IsOffroad")
 OWNER = b"CommaLive Box v1\n"
 # The owner wants vehicle GPS offered to paired boxes by default. Route, history and trips stay opt-in.
 DEFAULT_OPTIONS = "--gps"
-DIGEST = "72fcd41d172a3f46117b9ecec0b80af3caa153cce175d25b820a6ff4476deb71"
+DIGEST = "4ee6d6ed0d9f2bacc3b6fefc477d9f31fbd92e30f92e9574c0a3d5bb9ad152a4"
 WATCH = {
   "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
   "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
@@ -37,8 +37,11 @@ TELEMETRY = {
   "136805b18d4a314dbc0aa9f0e0fe9f112495082774ff65daad71dbb3e0cef332": "0.9.14",
   "14e1c89e5d4119903fe76965dfbb19dd3cf27ae18a8c8f4930046e02c90540c3": "0.9.15",
   "042f61d837783487f4685ee747ed36351b293c6fd0bf2664ab9d8343ef470fb9": "0.9.16",
+  "e1a3553f5c9f5b554ef097aa9bb8aad8942e20e9004780555edfb6eb79783e2d": "0.9.17",
 }
 PREVIOUS_VERSIONS = frozenset((*WATCH.values(), *TELEMETRY.values())) - {VERSION}
+# These left GPS off by default. On any later release, a missing flag is the owner's choice.
+GPS_OFF_BY_DEFAULT = frozenset((*WATCH.values(), "0.9.14"))
 PAIR_FILES = {
   "vehicle/pair.py": "288cfd3d396d6f12cc608f25888d9504aa7dd4d5cfde50b9b2581797c1b1a8d3",
   "vehicle/_pysrp.py": "e64340e133bc49fd5b33357f31802484a9a47176712c5bd2e956fe6f161d5611",
@@ -249,8 +252,7 @@ def install(action: str, root: Path = ROOT):
             previous.rename(new)
           backup.rename(previous)
         raise
-      # Releases before 0.9.15 left GPS off by default. From 0.9.15 on, a missing flag is the owner's choice.
-      if old != "0.9.15" and DEFAULT_OPTIONS not in options:
+      if old in GPS_OFF_BY_DEFAULT and DEFAULT_OPTIONS not in options:
         staged = Path(tmp) / "options"
         staged.write_text(" ".join([*options, DEFAULT_OPTIONS]))
         staged.chmod(0o600)
