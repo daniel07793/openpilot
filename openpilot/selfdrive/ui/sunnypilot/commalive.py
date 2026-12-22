@@ -1,4 +1,4 @@
-"""Control of the CommaLive viewer. Everything but pairing is offroad only."""
+"""Control of the CommaLive viewer. Everything but pairing and the cabin view is offroad only."""
 import fcntl
 import os
 import time
@@ -89,6 +89,62 @@ class CommaLiveSetting:
       cloudlog.warning("Could not update CommaLive startup setting")
     finally:
       self.refresh(force=True)
+
+
+class CabinViewSetting:
+  """Lets the paired AI Box show the cabin camera, as a mirror while driving. The viewer reads the file for every picture,
+  so a change applies at once and needs no restart."""
+  def __init__(self):
+    self.enabled = False
+    self.installed = False
+    self.supported = False
+    self.failed = False
+    self._next_check = 0.
+
+  def refresh(self, force: bool = False) -> bool:
+    now = time.monotonic()
+    if not force and now < self._next_check:
+      return False
+    self._next_check = now + 2.
+    self.installed = self.enabled = False
+    try:
+      self.installed = _installed()
+      if force:
+        # An older viewer ignores the switch. Reading the version hashes files, so only do it when the page opens.
+        from openpilot.sunnypilot.system.commalive import install
+        self.supported = self.installed and install.app_version(ROOT / "app") == install.VERSION
+      flag = ROOT / "cabin"
+      self.enabled = self.installed and flag.is_file() and _owned(flag) and flag.read_bytes().strip() == b"1"
+    except (OSError, ValueError):
+      pass
+    return True
+
+  def can_edit(self) -> bool:
+    # It can be turned off even when the viewer does not know the switch
+    return self.installed and (self.enabled or self.supported)
+
+  def status(self) -> str:
+    if self.failed:
+      return tr("Unable to change setting")
+    if not self.installed:
+      return tr("Install CommaLive first")
+    if self.enabled:
+      return tr("AI Box can show it")
+    return tr("Off") if self.supported else tr("Update CommaLive first")
+
+  def set_enabled(self, enabled: bool):
+    self.failed = False
+    try:
+      if _installed() and (self.supported or not enabled):
+        # Keep the file when turned off. Without one, an update turns the view on.
+        with atomic_write(str(ROOT / "cabin"), overwrite=True) as f:
+          f.write("1" if enabled else "0")
+    except OSError:
+      self.failed = True
+      cloudlog.warning("Could not update CommaLive cabin view setting")
+    finally:
+      self._next_check = 0.
+      self.refresh()
 
 
 def setup_available() -> bool:

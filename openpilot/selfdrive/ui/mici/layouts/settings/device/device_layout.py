@@ -14,7 +14,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
-from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, open_setup, pairing_available
+from openpilot.selfdrive.ui.sunnypilot.commalive import CabinViewSetting, CommaLiveSetting, open_setup, pairing_available
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -184,6 +184,9 @@ class DeviceLayoutMici(NavScroller):
     self._commalive_toggle = BigToggle("CommaLive", toggle_callback=self._set_commalive,
                                      description=tr("Start the installed CommaLive viewer at boot. Enabling takes effect after a reboot."))
     self._commalive_toggle.set_enabled(self._commalive.can_edit)
+    self._cabin_view = CabinViewSetting()
+    self._cabin_view_toggle = BigToggle(tr("AI Box cabin camera"), toggle_callback=self._set_cabin_view)
+    self._cabin_view_toggle.set_enabled(self._cabin_view.can_edit)
     viewer_setup = BigButton("CommaLive", tr("Install and pair"))
     viewer_setup.set_enabled(pairing_available)
     viewer_setup.set_click_callback(open_setup)
@@ -222,6 +225,7 @@ class DeviceLayoutMici(NavScroller):
       record_mic,
       self._commalive_toggle,
       viewer_setup,
+      self._cabin_view_toggle,
       review_training_guide_btn,
       cabin_cam_btn,
       terms_btn,
@@ -241,6 +245,10 @@ class DeviceLayoutMici(NavScroller):
     self._commalive.set_enabled(enabled)
     self._commalive_toggle.set_checked(self._commalive.enabled)
 
+  def _set_cabin_view(self, enabled: bool):
+    self._cabin_view.set_enabled(enabled)
+    self._cabin_view_toggle.set_checked(self._cabin_view.enabled)
+
   def _update_toggles(self):
     # mirror external param changes
     self._metric_toggle.set_checked(ui_state.params.get_bool("IsMetric"))
@@ -254,6 +262,11 @@ class DeviceLayoutMici(NavScroller):
     status = self._commalive.status()
     if status != self._commalive_toggle.get_value():
       self._commalive_toggle.set_value(status)
+    if self._cabin_view.refresh():
+      self._cabin_view_toggle.set_checked(self._cabin_view.enabled)
+    status = self._cabin_view.status()
+    if status != self._cabin_view_toggle.get_value():
+      self._cabin_view_toggle.set_value(status)
     if self._pending_pairing_grow_animation:
       btn_right = self._pairing_button.rect.x + self._pairing_button.rect.width
       visible_right = self._rect.x + self._rect.width
@@ -265,6 +278,8 @@ class DeviceLayoutMici(NavScroller):
     super().show_event()
     self._commalive.refresh(force=True)
     self._commalive_toggle.set_checked(self._commalive.enabled)
+    self._cabin_view.refresh(force=True)
+    self._cabin_view_toggle.set_checked(self._cabin_view.enabled)
     self._update_toggles()
     ui_state.prime_state.start_onroad_fetch_window()
     if not ui_state.prime_state.is_paired():

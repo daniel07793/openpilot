@@ -101,6 +101,10 @@ class TestViewer(TestCase):
       return hashlib.sha256(text.encode()).hexdigest()
 
     (app / setup.MARKER).unlink(missing_ok=True)
+    if version == "0.9.20":
+      # Same pairing helper and telemetry as the current release.
+      self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", "# 0.9.20 supervisor\n"): version}))
+      return
     self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", "# old supervisor\n"): "0.9.13"}))
     if version == "0.9.13":
       for name in setup.PAIR_FILES:
@@ -110,8 +114,8 @@ class TestViewer(TestCase):
     self.stack.enter_context(patch.dict(setup.TELEMETRY, {stand_in("telemetry.py", f"# {version}\n"): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.20")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17"})
+    self.assertEqual(setup.VERSION, "0.9.21")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20"})
     self.assertEqual(setup.GPS_OFF_BY_DEFAULT, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
 
   def test_mixed_releases_are_not_recognized(self):
@@ -125,7 +129,7 @@ class TestViewer(TestCase):
     for name in names:
       with self.subTest(name=name):
         (app / name).write_bytes(current[name])
-        # Only the telemetry of 0.9.20 also belongs to an older release.
+        # Only the current telemetry also belongs to an older release.
         self.assertEqual(setup.app_version(app), "0.9.17" if name == "telemetry.py" else "unknown")
         (app / name).write_bytes(old[name])
 
@@ -171,7 +175,7 @@ class TestViewer(TestCase):
   def test_upgrade_from_gps_default_keeps_choice(self):
     setup.install("install", self.root)
     app, options = self.root / "app", self.root / "options"
-    for version in ("0.9.15", "0.9.16", "0.9.17"):
+    for version in ("0.9.20", "0.9.15", "0.9.16", "0.9.17"):
       self.make_previous(app, version)
       for choice in ("", "--history", "--gps --history"):
         with self.subTest(version=version, choice=choice):
@@ -182,6 +186,26 @@ class TestViewer(TestCase):
           self.assertEqual(options.read_text(), choice)
           setup.install("rollback", self.root)
           self.assertEqual(options.read_text(), choice)
+
+  def test_cabin_view_is_offered_once(self):
+    setup.install("install", self.root)
+    app, cabin = self.root / "app", self.root / "cabin"
+    self.assertEqual((cabin.read_text(), cabin.stat().st_mode & 0o777), ("1", 0o600))
+    self.make_previous(app, "0.9.20")
+    cabin.unlink()
+    with patch.object(setup, "activate", side_effect=OSError), self.assertRaises(OSError):
+      setup.install("auto", self.root)
+    self.assertFalse(cabin.exists())
+    setup.install("auto", self.root)
+    self.assertEqual(cabin.read_text(), "1")
+    # Turned off by the owner: updates and reinstalling leave it off.
+    cabin.write_text("0")
+    setup.install("rollback", self.root)
+    setup.install("update", self.root)
+    self.assertEqual(cabin.read_text(), "0")
+    app.rename(self.root / "removed")
+    setup.install("install", self.root)
+    self.assertEqual(cabin.read_text(), "0")
 
   def test_reinstall_keeps_existing_options(self):
     setup.install("install", self.root)

@@ -102,6 +102,72 @@ class TestCommaLiveSetting(OpenpilotTestCase):
       job.assert_called_once_with("auto")
 
 
+class TestCabinViewSetting(OpenpilotTestCase):
+  def setUp(self):
+    self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "commalive"
+    self.flag = self.root / "cabin"
+    self.version = commalive_setup.install.VERSION
+    self.enterContext(patch.object(commalive, "ROOT", self.root))
+    self.enterContext(patch.object(commalive, "_installed", lambda: self.root.is_dir()))
+    # Works while driving too: it is used as a mirror
+    self.enterContext(patch.object(commalive, "pairing_available", lambda: False))
+    self.enterContext(patch.object(commalive, "setup_available", lambda: False))
+    self.enterContext(patch.object(commalive_setup.install, "app_version", lambda app: self.version))
+    self.setting = commalive.CabinViewSetting()
+
+  def open_page(self):
+    self.root.mkdir(exist_ok=True)
+    self.setting.refresh(force=True)
+
+  def test_applies_at_once_and_remembers_off(self):
+    self.open_page()
+    self.assertFalse(self.setting.enabled)
+    self.assertTrue(self.setting.can_edit())
+    self.setting.set_enabled(True)
+    self.assertTrue(self.setting.enabled)
+    self.assertEqual(self.flag.read_text(), "1")
+    self.setting.set_enabled(False)
+    self.assertFalse(self.setting.enabled)
+    self.assertEqual(self.flag.read_text(), "0")
+
+  def test_needs_a_viewer_that_knows_the_switch(self):
+    self.setting.refresh(force=True)
+    self.setting.set_enabled(True)
+    self.assertFalse(self.setting.can_edit() or self.root.exists())
+    self.version = "0.9.17"
+    self.open_page()
+    self.setting.set_enabled(True)
+    self.assertFalse(self.setting.can_edit() or self.flag.exists())
+    # Left on before the previous version was restored
+    self.flag.write_text("1")
+    self.open_page()
+    self.assertTrue(self.setting.can_edit())
+    self.setting.set_enabled(False)
+    self.assertEqual(self.flag.read_text(), "0")
+
+  def test_other_file_contents_mean_off(self):
+    self.open_page()
+    target = self.root / "other"
+    target.write_text("1")
+    self.flag.symlink_to(target)
+    self.setting.refresh(force=True)
+    self.assertFalse(self.setting.enabled)
+    self.setting.set_enabled(True)
+    self.assertFalse(self.flag.is_symlink())
+    self.assertTrue(self.setting.enabled)
+    for data in ("", "0", "11"):
+      self.flag.write_text(data)
+      self.setting.refresh(force=True)
+      self.assertFalse(self.setting.enabled)
+
+  def test_write_failure(self):
+    self.open_page()
+    with patch.object(commalive, "atomic_write", side_effect=OSError):
+      self.setting.set_enabled(True)
+    self.assertTrue(self.setting.failed)
+    self.assertFalse(self.setting.enabled)
+
+
 class TestPairingAvailable(OpenpilotTestCase):
   SERVICES = ("carState", "selfdriveState", "selfdriveStateSP")
 

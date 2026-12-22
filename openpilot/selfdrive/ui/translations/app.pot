@@ -1203,6 +1203,22 @@ msgstr ""
 msgid "Unable to change setting"
 msgstr ""
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "AI Box cabin camera"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "AI Box can show it"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Update CommaLive first"
+msgstr ""
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Off"
+msgstr ""
+
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
 msgid "Install CommaLive first"
 msgstr ""

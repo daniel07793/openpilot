@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from openpilot.selfdrive.ui.layouts.settings.device import DeviceLayout
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
-from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, open_setup, pairing_available
+from openpilot.selfdrive.ui.sunnypilot.commalive import CabinViewSetting, CommaLiveSetting, open_setup, pairing_available
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import gui_app
@@ -54,6 +54,10 @@ class DeviceLayoutSP(DeviceLayout):
 
     self._commalive = CommaLiveSetting()
     self._commalive_toggle = toggle_item_sp("CommaLive", self._commalive.status, callback=self._set_commalive, enabled=self._commalive.can_edit)
+
+    self._cabin_view = CabinViewSetting()
+    self._cabin_view_toggle = toggle_item_sp(lambda: tr("AI Box cabin camera"), self._cabin_view.status, callback=self._set_cabin_view,
+                                             enabled=self._cabin_view.can_edit)
 
     self._max_time_offroad = option_item_sp(
       title=lambda: tr("Max Time Offroad"),
@@ -129,6 +133,8 @@ class DeviceLayoutSP(DeviceLayout):
       LineSeparator(),
       button_item_sp("CommaLive", lambda: tr("Install and pair"), callback=open_setup, enabled=pairing_available),
       LineSeparator(),
+      self._cabin_view_toggle,
+      LineSeparator(),
       self._max_time_offroad,
       LineSeparator(height=10),
       self._quiet_mode_and_dcam,
@@ -198,8 +204,15 @@ class DeviceLayoutSP(DeviceLayout):
     self._commalive.set_enabled(enabled)
     self._commalive_toggle.action_item.set_state(self._commalive.enabled)
 
+  def _set_cabin_view(self, enabled: bool):
+    self._cabin_view.set_enabled(enabled)
+    self._cabin_view_toggle.action_item.set_state(self._cabin_view.enabled)
+
   def show_event(self):
     super().show_event()
+    self._cabin_view.refresh(force=True)
+    self._cabin_view_toggle.action_item.set_state(self._cabin_view.enabled)
+    self._cabin_view_toggle.show_description(True)
     self._commalive.refresh(force=True)
     self._commalive_toggle.action_item.set_state(self._commalive.enabled)
     self._commalive_toggle.show_description(True)
@@ -208,6 +221,9 @@ class DeviceLayoutSP(DeviceLayout):
     super()._update_state()
     if self._commalive.refresh():
       self._commalive_toggle.action_item.set_state(self._commalive.enabled)
+
+    if self._cabin_view.refresh():
+      self._cabin_view_toggle.action_item.set_state(self._cabin_view.enabled)
 
     # Handle Always Offroad button
     always_offroad = ui_state.params.get_bool("OffroadMode")

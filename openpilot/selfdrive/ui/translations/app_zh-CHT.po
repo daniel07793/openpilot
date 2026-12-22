@@ -1201,6 +1201,22 @@ msgstr "Custin 實驗功能"
 msgid "Unable to change setting"
 msgstr "無法變更設定"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "AI Box cabin camera"
+msgstr "AI Box 車內鏡頭"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "AI Box can show it"
+msgstr "AI Box 可以顯示"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Update CommaLive first"
+msgstr "請先更新 CommaLive"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "Off"
+msgstr "關閉"
+
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
 msgid "Install CommaLive first"
 msgstr "請先安裝 CommaLive"
