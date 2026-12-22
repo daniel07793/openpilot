@@ -96,16 +96,16 @@ class TestViewer(TestCase):
     helper.unlink()
     self.assertEqual(setup.app_version(app), "unknown")
 
-  def make_previous(self, app):
-    # The 0.9.14 payload is no longer bundled. Register a stand-in for the one file that identifies it.
-    data = b"# 0.9.14\n"
+  def make_previous(self, app, version="0.9.14"):
+    # Older payloads are no longer bundled. Register a stand-in for the one file that identifies them.
+    data = f"# {version}\n".encode()
     (app / "telemetry.py").write_bytes(data)
     (app / setup.MARKER).unlink()
-    self.stack.enter_context(patch.dict(setup.TELEMETRY, {hashlib.sha256(data).hexdigest(): "0.9.14"}))
+    self.stack.enter_context(patch.dict(setup.TELEMETRY, {hashlib.sha256(data).hexdigest(): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.15")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
+    self.assertEqual(setup.VERSION, "0.9.16")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15"})
 
   def test_upgrade_pairing_release_and_restore(self):
     setup.install("install", self.root)
@@ -145,6 +145,19 @@ class TestViewer(TestCase):
       self.assertEqual(options.read_text(), "--history")
       setup.install("rollback", self.root)
       self.assertEqual(options.read_text(), "--history")
+
+  def test_upgrade_from_gps_default_keeps_choice(self):
+    setup.install("install", self.root)
+    app, options = self.root / "app", self.root / "options"
+    self.make_previous(app, "0.9.15")
+    for choice in ("", "--history", "--gps --history"):
+      options.write_text(choice)
+      self.assertEqual(setup.app_version(app), "0.9.15")
+      setup.install("update", self.root)
+      self.assertEqual(setup.app_version(app), setup.VERSION)
+      self.assertEqual(options.read_text(), choice)
+      setup.install("rollback", self.root)
+      self.assertEqual(options.read_text(), choice)
 
   def test_reinstall_keeps_existing_options(self):
     setup.install("install", self.root)
