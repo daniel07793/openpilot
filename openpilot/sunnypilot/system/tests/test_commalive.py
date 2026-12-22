@@ -31,7 +31,7 @@ class TestViewer(TestCase):
     setup.install("install", self.root)
     creds = self.root / "credentials"
     self.assertFalse((self.root / "enabled").exists())
-    self.assertEqual((self.root / "options").read_bytes(), b"")
+    self.assertEqual((self.root / "options").read_text(), "--gps")
     self.assertEqual(setup.app_version(self.root / "app"), setup.VERSION)
     self.assertEqual({p.name for p in creds.iterdir()}, {"pair.json", "cert.pem", "key.pem", "CommaLive-CA.crt"})
     before = {p.name: hashlib.sha256(p.read_bytes()).digest() for p in creds.iterdir()}
@@ -94,4 +94,87 @@ class TestViewer(TestCase):
     helper.write_bytes(b"")
     self.assertEqual(setup.app_version(app), "unknown")
     helper.unlink()
+    self.assertEqual(setup.app_version(app), "unknown")
+
+  def make_previous(self, app):
+    # The 0.9.14 payload is no longer bundled. Register a stand-in for the one file that identifies it.
+    data = b"# 0.9.14\n"
+    (app / "telemetry.py").write_bytes(data)
+    (app / setup.MARKER).unlink()
+    self.stack.enter_context(patch.dict(setup.TELEMETRY, {hashlib.sha256(data).hexdigest(): "0.9.14"}))
+
+  def test_versions(self):
+    self.assertEqual(setup.VERSION, "0.9.15")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
+
+  def test_upgrade_pairing_release_and_restore(self):
+    setup.install("install", self.root)
+    app = self.root / "app"
+    self.make_previous(app)
+    (self.root / "enabled").write_text("1")
+    (self.root / "options").write_text("--gps --history")
+    tracked = [self.root / "options", self.root / "enabled", *(self.root / "credentials").iterdir()]
+    original = {p: p.read_bytes() for p in tracked}
+    self.assertEqual(setup.app_version(app), "0.9.14")
+    setup.install("auto", self.root)
+    self.assertEqual(setup.app_version(app), setup.VERSION)
+    self.assertEqual(setup.app_version(self.root / "previous"), "0.9.14")
+    setup.install("rollback", self.root)
+    setup.install("auto", self.root)
+    self.assertEqual(setup.app_version(app), "0.9.14")
+    setup.install("update", self.root)
+    self.assertEqual(setup.app_version(app), setup.VERSION)
+    self.assertEqual({p: p.read_bytes() for p in tracked}, original)
+
+  def test_upgrade_adds_gps_once(self):
+    setup.install("install", self.root)
+    app, options = self.root / "app", self.root / "options"
+    self.make_previous(app)
+    for before, after in (("", "--gps"), ("--history", "--history --gps"), ("--gps --history", "--gps --history")):
+      options.write_text(before)
+      with patch.object(setup, "activate", side_effect=OSError), self.assertRaises(OSError):
+        setup.install("update", self.root)
+      self.assertEqual(options.read_text(), before)
+      setup.install("update", self.root)
+      self.assertEqual(options.read_text(), after)
+      self.assertFalse((self.root / "enabled").exists())
+      # Turned off by the owner on this release: leave it off.
+      options.write_text("--history")
+      setup.install("auto", self.root)
+      setup.install("update", self.root)
+      self.assertEqual(options.read_text(), "--history")
+      setup.install("rollback", self.root)
+      self.assertEqual(options.read_text(), "--history")
+
+  def test_reinstall_keeps_existing_options(self):
+    setup.install("install", self.root)
+    options = self.root / "options"
+    for before, after in (("--history", "--history"), (None, "--gps")):
+      (self.root / "app").rename(self.root / f"removed{before}")
+      options.unlink() if before is None else options.write_text(before)
+      setup.install("install", self.root)
+      self.assertEqual(options.read_text(), after)
+
+  def test_manual_install_is_not_replaced(self):
+    setup.install("install", self.root)
+    app = self.root / "app"
+    (app / setup.MARKER).unlink()
+    before = app.stat().st_ino
+    self.assertEqual(setup.app_version(app), setup.VERSION)
+    for action in ("auto", "update"):
+      setup.install(action, self.root)
+    self.assertEqual(app.stat().st_ino, before)
+    self.assertFalse((self.root / "previous").exists())
+
+  def test_unrecognized_telemetry_is_not_overwritten(self):
+    setup.install("install", self.root)
+    app = self.root / "app"
+    telemetry = app / "telemetry.py"
+    telemetry.write_bytes(b"# edited\n")
+    self.assertEqual(setup.app_version(app), "unknown")
+    for action in ("auto", "update"):
+      with self.assertRaises(ValueError):
+        setup.install(action, self.root)
+    self.assertEqual(telemetry.read_bytes(), b"# edited\n")
+    telemetry.unlink()
     self.assertEqual(setup.app_version(app), "unknown")

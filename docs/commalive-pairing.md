@@ -1,13 +1,34 @@
-# custin14 與 CommaLive 0.9.14 六位數配對
+# custin 與 CommaLive 車端服務
+
+六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，配對方式不變。
+
+## 0.9.15 即時畫面提示
+
+新增盲點、旁車道同向車輛、模型預估停止點及減速原因。四項都只供顯示，不影響車輛控制。comma 4 在 offroad 時自動更新車端服務，保留配對、其他權限和啟用狀態（車端 GPS 見下方），也可在「安裝與配對」手動更新或回復 0.9.14。AI Box 需另行安裝 0.9.15 APK 才會顯示新提示。兩端版本不同時，原有功能預期照常使用。
+
+車端只讀取下列既有訊息，不需要新增欄位。更名、改單位或改正負號前請先通知 CommaLive。
+
+| 提示 | 訊息欄位 |
+| --- | --- |
+| 盲點 | `carState.leftBlindspot`、`rightBlindspot`。只在有車時送出，畫面無法區分沒有車與沒有配備 |
+| 旁車道車輛 | `radarTracks.points` 的 `trackId`、`dRel`、`yRel`（公尺，左為正）、`vRel`（相對速度，m/s） |
+| 停止點 | `modelV2.velocity.x`、`position.x`，兩者長度相同 |
+| 減速原因 | `longitudinalPlan.aTarget`、`longitudinalPlanSource`。來源為 cruise 時改看 `longitudinalPlanSP.longitudinalPlanSource` |
 
 ## 車主操作
 
-1. 在 Android AI Box 安裝 CommaLive Box 0.9.14。已配對的盒子保留 App 資料，直接覆蓋安裝。車端升級不需要重新配對。
+1. 在 Android AI Box 安裝 CommaLive Box 0.9.14 或更新版本。已配對的盒子保留 App 資料，直接覆蓋安裝。車端升級不需要重新配對。
 2. 停妥熄火、保持供電，讓 comma 4 和 AI Box 連上同一個可互通的私人 Wi-Fi。等 comma 4 進入 offroad，在「設定 → 裝置 → CommaLive → 安裝與配對」確認版本。首次使用先按「安裝」，再按「繼續」。
 3. 在 comma 4 按「顯示配對碼」。在 AI Box 開啟「管理裝置 → 輸入六位數配對碼」。照畫面輸入全部六位，包含開頭的零。毋須相機、SSH、貼網址或匯入 CA。
 4. 等 comma 4 顯示「AI Box 配對成功」。若要觀看影像，另在裝置頁啟用 CommaLive 並正常重開機。首次安裝預設關閉。offroad 可以配對，影像服務在 onroad 時才啟動。
 
 配對碼有效 120 秒。連續失敗三次、手動取消、離開畫面、休眠或點火都會結束本次配對。失效後重新取碼。請勿分享畫面。如果搜尋不到，確認私人 Wi-Fi 允許裝置互通及區網廣播。更換車端 TLS 葉憑證後，先前以六碼綁定的盒子需要重新配對。
+
+## 車端 GPS 權限
+
+custin15 起，在 comma 4 上全新安裝時預設開放車端 GPS（`--gps`）。從 0.9.14 或更早版本更新時也會加上一次，其餘選項不變。座標只在區網內經 HTTPS 提供給已配對且主動要求的盒子，AI Box 還需開啟「車端 GPS」才會收到。導航路線（`--nav-route`）、道路歷史（`--history`）和行程分析（`--trip-history`）仍預設關閉。
+
+comma 4 畫面沒有這項開關。要關閉時，從電腦執行 `./vehicle.sh install <主機>` 並只列出要保留的選項。用 `cat /data/commalive/options` 可查看目前設定。之後同版本的自動更新檢查不會再加回。
 
 ## 雙方確認的本機介面 v1
 
@@ -16,4 +37,4 @@
 - CommaLive 維護車端 `vehicle/pair.py`、`vehicle/_pysrp.py`、探索、限制嘗試、憑證交換、Android 儲存與回覆。僅在使用者要求配對時，helper 才會使用私人 Wi-Fi 的 UDP/TCP 38770。原有串流及已配對探索仍使用 8767 和 38767。
 - custin 在 `/data/commalive/app` 以一般使用者執行 `python3 -I -B vehicle/pair.py`，helper 自行取得 `manage.lock`。安裝、啟用或自動更新均不啟動配對。程式不接入 manager、模型或控制器。
 - stdout 為單行 JSON，每行最多 512 bytes。10 秒內收到 `ready` 事件，`code` 為六個 ASCII 數字組成的字串，`ttl` 為 120 秒。UI 以單調時鐘倒數。收到 `paired` 才顯示成功，`expired` 或 `locked` 需重新取碼。`error` 支援 `wifi`、`busy`、`credentials`，其餘顯示一般錯誤。取消時關閉 stdin，回收子程序。輸出不進日誌。
-- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 與 0.9.14 共用監看程式，以另外兩個配對模組的 SHA-256 辨識新版。更新支援 0.9.5、0.9.12、0.9.13，保留原有 credentials、options 和 enabled。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。
+- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 至 0.9.15 共用監看程式，先以兩個配對模組的 SHA-256 區分 0.9.13，再以 `telemetry.py` 區分 0.9.14 與 0.9.15。自行改過這些檔案的安裝會顯示為不支援的版本，不會被覆寫。更新支援 0.9.5、0.9.12、0.9.13、0.9.14，保留原有 credentials、enabled 和 options，僅補上一次 `--gps`。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。

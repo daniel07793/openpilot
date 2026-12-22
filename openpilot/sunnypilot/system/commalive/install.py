@@ -24,13 +24,20 @@ from openpilot.sunnypilot.system.commalive.bundle import BUNDLE, FILES, MARKER, 
 ROOT = Path("/data/commalive")
 OFFROAD = Path("/data/params/d/IsOffroad")
 OWNER = b"CommaLive Box v1\n"
-DIGEST = "bf632bf20974025bbe555b6b6158d525430c40327e950ad61c242e8907d0fe5c"
+# The owner wants vehicle GPS offered to paired boxes by default. Route, history and trips stay opt-in.
+DEFAULT_OPTIONS = "--gps"
+DIGEST = "e24a8f3a5110f0d494649122a67ffb5fb5a3d513fbfe4cf03ac80765957bb85c"
 WATCH = {
   "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
   "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
   "e19c970054d844b51dcc6992477f5fa0927afa91375ed9b24c51762af85b0a3f": "0.9.13",
 }
-PREVIOUS_VERSIONS = frozenset(WATCH.values())
+# 0.9.13, 0.9.14 and 0.9.15 share a supervisor. The last two also share the pairing helper.
+TELEMETRY = {
+  "136805b18d4a314dbc0aa9f0e0fe9f112495082774ff65daad71dbb3e0cef332": "0.9.14",
+  "14e1c89e5d4119903fe76965dfbb19dd3cf27ae18a8c8f4930046e02c90540c3": "0.9.15",
+}
+PREVIOUS_VERSIONS = frozenset((*WATCH.values(), *TELEMETRY.values())) - {VERSION}
 PAIR_FILES = {
   "vehicle/pair.py": "288cfd3d396d6f12cc608f25888d9504aa7dd4d5cfde50b9b2581797c1b1a8d3",
   "vehicle/_pysrp.py": "e64340e133bc49fd5b33357f31802484a9a47176712c5bd2e956fe6f161d5611",
@@ -66,12 +73,15 @@ def app_version(app: Path) -> str:
   version = WATCH.get(hashlib.sha256(watch.read_bytes()).hexdigest(), "unknown")
   if version != "0.9.13" or not any(os.path.lexists(app / name) for name in PAIR_FILES):
     return version
-  # 0.9.14 uses the same supervisor as 0.9.13. Never run a partial or unrecognized helper.
+  # Never run a partial or unrecognized helper.
   for name, digest in PAIR_FILES.items():
     path = app / name
     if not path.exists() or checked(path).stat().st_size > 128 * 1024 or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
       return "unknown"
-  return VERSION
+  telemetry = app / "telemetry.py"
+  if not telemetry.exists() or checked(telemetry).stat().st_size > 128 * 1024:
+    return "unknown"
+  return TELEMETRY.get(hashlib.sha256(telemetry.read_bytes()).hexdigest(), "unknown")
 
 
 def openssl(*args: str) -> str:
@@ -179,7 +189,7 @@ def install(action: str, root: Path = ROOT):
       stage = Path(tmp) / "commalive"
       stage.mkdir(mode=0o700)
       (stage / "owner").write_bytes(OWNER)
-      (stage / "options").write_bytes(b"")
+      (stage / "options").write_text(DEFAULT_OPTIONS)
       create_credentials(stage / "credentials", wifi())
       validate_credentials(stage)
       unpack(stage / "app")
@@ -202,7 +212,7 @@ def install(action: str, root: Path = ROOT):
         unpack(new)
         parked()
         if not (root / "options").exists():
-          (root / "options").write_bytes(b"")
+          (root / "options").write_text(DEFAULT_OPTIONS)
         new.rename(app)
       return
 
@@ -238,6 +248,13 @@ def install(action: str, root: Path = ROOT):
             previous.rename(new)
           backup.rename(previous)
         raise
+      # Releases before 0.9.15 left GPS off. Add it once here, so vehicle.sh can still turn it off afterwards.
+      if DEFAULT_OPTIONS not in options:
+        staged = Path(tmp) / "options"
+        staged.write_text(" ".join([*options, DEFAULT_OPTIONS]))
+        staged.chmod(0o600)
+        staged.replace(root / "options")
+        sync_directory(root)
 
 
 if __name__ == "__main__":
