@@ -478,7 +478,7 @@ CONFIGS = [
   ),
   ProcessConfig(
     proc_name="radard",
-    pubs=["radarTracks", "carState", "modelV2"],
+    pubs=["radarTracks", "carState", "modelV2", "controlsState"],
     subs=["radarState"],
     ignore=["logMonoTime"],
     init_callback=get_car_params_callback,

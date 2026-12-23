@@ -37,6 +37,21 @@ HOLD_MAX_LAT = 1.  # m
 HOLD_MAX_SPEED = 3.  # m/s
 LEAD_BRAKE = 2.5  # m/s^2, how hard the planner expects a lead to stop
 
+# Behind a bend the camera can take until the last 20 m to be sure of a standing car that the radar has long seen.
+# Such an object is followed early if it is where the car is steering to and the camera has a first idea of it.
+PATH_MIN_PROB = 0.1  # camera's lead, which takes over above 0.5
+PATH_MIN_SPEED = 4.  # m/s, below this the low speed lead does the same without the camera
+PATH_MAX_DIST = 70.  # m
+PATH_MAX_LAT = 1.2  # m from the path of the present steering angle
+PATH_LAT_SLOPE = 0.035  # m per m of distance, the steering angle tells less about the road further ahead
+PATH_MAX_LEAD_SPEED = 2.  # m/s, the radar's speed of a standing object is a little off in a bend
+PATH_MIN_DECEL = 1.  # m/s^2 needed to stop PATH_STOP_DIST behind it, anything less can wait for the camera
+PATH_STOP_DIST = 4.  # m
+PATH_FRAMES = 3  # in a row
+# once followed
+PATH_KEEP_LAT = 0.6  # m further from the path
+PATH_KEEP_PROB = 0.05
+
 
 class KalmanParams:
   def __init__(self, dt: float):
@@ -163,6 +178,39 @@ def hold_track(lead: capnp._DynamicStructReader, held: Track | None, matched: Tr
   return held if fits else matched
 
 
+class StandingLead:
+  """Finds a standing radar object on the path of the present steering angle before the camera confirms it."""
+  def __init__(self):
+    self.reset()
+
+  def reset(self):
+    self.counts: dict[int, int] = {}
+    self.track_id = -1
+
+  def _fits(self, track: Track, v_ego: float, curvature: float, lead: capnp._DynamicStructReader, lead_prob: float) -> bool:
+    keep = track.identifier == self.track_id
+    vision_dist = lead.x[0] - RADAR_TO_CAMERA
+    y_path = -curvature * (track.dRel + RADAR_TO_CAMERA) ** 2 / 2.  # curvature is positive to the right
+    max_lat = max(PATH_MAX_LAT, PATH_LAT_SLOPE * track.dRel) + (PATH_KEEP_LAT if keep else 0.)
+    if not (0. < track.dRel < PATH_MAX_DIST and abs(track.vLead) < PATH_MAX_LEAD_SPEED and
+            lead_prob > (PATH_KEEP_PROB if keep else PATH_MIN_PROB) and
+            abs(track.dRel - vision_dist) < max(vision_dist * .25, 5.) and
+            abs(track.yRel - y_path) < max_lat):
+      return False
+    return keep or v_ego ** 2 / (2. * max(track.dRel - PATH_STOP_DIST, 1.)) > PATH_MIN_DECEL
+
+  def update(self, v_ego: float, curvature: float | None, lead: capnp._DynamicStructReader, lead_prob: float,
+             tracks: dict[int, Track]) -> Track | None:
+    if curvature is None or v_ego < PATH_MIN_SPEED:
+      self.reset()
+      return None
+    self.counts = {i: self.counts.get(i, 0) + 1 for i, t in tracks.items() if self._fits(t, v_ego, curvature, lead, lead_prob)}
+    ready = [tracks[i] for i, count in self.counts.items() if count >= PATH_FRAMES]
+    track = min(ready, key=lambda t: t.dRel, default=None)
+    self.track_id = -1 if track is None else track.identifier
+    return track
+
+
 def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: float, model_v_ego: float, lead_prob: float):
   lead_v_rel_pred = lead_msg.v[0] - model_v_ego
   return {
@@ -182,7 +230,7 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
-             low_speed_override: bool = True, held: Track | None = None) -> dict[str, Any]:
+             low_speed_override: bool = True, held: Track | None = None, standing: Track | None = None) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = hold_track(lead_msg, held, match_vision_to_track(v_ego, lead_msg, tracks))
@@ -195,6 +243,8 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
     lead_dict = get_custom_yrel(CP, CP_SP, lead_dict, lead_msg)
   elif (track is None) and ready and (lead_prob > .5):
     lead_dict = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
+  elif standing is not None:
+    lead_dict = standing.get_RadarState(lead_prob)
 
   if low_speed_override:
     low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego)]
@@ -239,6 +289,14 @@ class RadarD:
     # only where the radar gives every object an identity and a position across the lane
     self.hold_leads = bool(CP_SP.flags & HyundaiFlagsSP.RADAR_OBJECT_LIST) if CP.brand == "hyundai" else False
     self.held_ids = [-1, -1]
+    self.standing_lead = StandingLead() if self.hold_leads else None
+
+  def _curvature(self, sm: messaging.SubMaster) -> float | None:
+    """Curvature the car is steering. Without it radard works as before, so it is not part of all_checks."""
+    if not (sm.seen.get('controlsState') and sm.alive['controlsState'] and sm.valid['controlsState']):
+      return None
+    curvature = sm['controlsState'].curvature
+    return curvature if math.isfinite(curvature) else None
 
   def _held(self, i: int) -> Track | None:
     return self.tracks.get(self.held_ids[i]) if self.hold_leads else None
@@ -290,8 +348,13 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
+      standing = None
+      if self.standing_lead is not None and self.ready:
+        standing = self.standing_lead.update(self.v_ego, self._curvature(sm), leads_v3[0], self.lead_prob_filters[0].x, self.tracks)
+
       leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[i], model_v_ego, self.lead_prob_filters[i].x,
-                        self.CP, self.CP_SP, low_speed_override=i == 0, held=self._held(i)) for i in range(2)]
+                        self.CP, self.CP_SP, low_speed_override=i == 0, held=self._held(i), standing=standing if i == 0 else None)
+               for i in range(2)]
       self.radar_state.leadOne, self.radar_state.leadTwo = leads
       for i, lead in enumerate(leads):
         if not lead['present']:
@@ -322,7 +385,9 @@ def main() -> None:
   cloudlog.info("radard got CarParamsSP")
 
   # *** setup messaging
-  sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'], poll='modelV2')
+  optional = ['controlsState']
+  sm = messaging.SubMaster(['modelV2', 'carState', 'radarTracks'] + optional, poll='modelV2',
+                           ignore_alive=optional, ignore_avg_freq=optional, ignore_valid=optional)
   pm = messaging.PubMaster(['radarState'])
 
   RD = RadarD(CP, CP_SP, CP.radarDelay)
