@@ -9,13 +9,18 @@ import numpy as np
 from dataclasses import dataclass
 
 from opendbc.car import structs, DT_CTRL
-from opendbc.car.hyundai.values import CarControllerParams
+from opendbc.car.hyundai.values import CAR, CarControllerParams
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_car_config, jerk_limited_integrator
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 
 MIN_JERK = 0.5
+
+# What the stock SCC of the Custin sends in SCC14 while the driver presses the gas over the cruise control.
+# openpilot sent 0 here. These limits let the car release braking that was going on when the pedal was pressed.
+CUSTIN_OVERRIDE_JERK_UPPER = 1.0
+CUSTIN_OVERRIDE_JERK_LOWER = 0.5
 
 
 @dataclass
@@ -170,6 +175,9 @@ class LongitudinalController:
     if not CC.longActive:
       self.jerk_upper = 0.0
       self.jerk_lower = 0.0
+      if self.CP.carFingerprint == CAR.HYUNDAI_CUSTIN_1ST_GEN and CC.cruiseControl.override:
+        self.jerk_upper = CUSTIN_OVERRIDE_JERK_UPPER
+        self.jerk_lower = CUSTIN_OVERRIDE_JERK_LOWER
 
   def calculate_accel(self, CC: structs.CarControl) -> None:
     """Calculate commanded acceleration using jerk-limited approach.

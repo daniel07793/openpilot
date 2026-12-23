@@ -10,6 +10,7 @@ import numpy as np
 from dataclasses import dataclass, field
 
 from opendbc.car import structs
+from opendbc.car.hyundai.values import CAR
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
@@ -30,9 +31,15 @@ class Actuators:
 
 
 @dataclass
+class CruiseControl:
+  override: bool = False
+
+
+@dataclass
 class CC:
   actuators: Actuators = field(default_factory=lambda: Actuators())
   longActive: bool = True
+  cruiseControl: CruiseControl = field(default_factory=lambda: CruiseControl())
 
 
 @dataclass
@@ -116,6 +123,30 @@ class TestLongitudinalTuningController(unittest.TestCase):
       self.controller.calculate_jerk(self.CC, self.CS, LongCtrlState.pid)
     self.assertAlmostEqual(self.controller.jerk_upper, 2.67, delta=0.01)
     self.assertAlmostEqual(self.controller.jerk_lower, 3.33, delta=0.01)
+
+  def test_gas_override(self):
+    """Only a Custin with the gas pressed over the cruise control sends the stock jerk limits, and never an acceleration."""
+    self.CC.actuators.accel = -2.0
+    self.CS.out.vEgo = 10.0
+    for flags in (HyundaiFlagsSP.LONG_TUNING_DYNAMIC, HyundaiFlagsSP.LONG_TUNING_PREDICTIVE):
+      for car in (CAR.HYUNDAI_CUSTIN_1ST_GEN, CAR.KIA_NIRO_EV):
+        for override in (True, False):
+          with self.subTest(flags=flags, car=car, override=override):
+            self.CP.carFingerprint = car
+            controller = LongitudinalController(self.CP, structs.CarParamsSP(flags=flags))
+            self.CC.longActive, self.CC.cruiseControl.override = True, False
+            self.CC.actuators.longControlState = LongCtrlState.pid
+            for _ in range(20):
+              controller.update_longitudinal(self.CC, self.CS)
+            self.assertLess(controller.tuning.actual_accel, -1.0)
+
+            self.CC.longActive, self.CC.cruiseControl.override = False, override
+            self.CC.actuators.longControlState = LongCtrlState.off
+            controller.update_longitudinal(self.CC, self.CS)
+            stock = override and car == CAR.HYUNDAI_CUSTIN_1ST_GEN
+            self.assertEqual((controller.tuning.jerk_upper, controller.tuning.jerk_lower), (1.0, 0.5) if stock else (0.0, 0.0))
+            self.assertEqual((controller.tuning.desired_accel, controller.tuning.actual_accel, controller.tuning.accel_last), (0.0, 0.0, 0.0))
+            self.assertFalse(controller.tuning.stopping)
 
   def test_calc_accel(self):
     self.CP_SP.flags = 0

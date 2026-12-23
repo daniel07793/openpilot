@@ -31,6 +31,18 @@ EASE_MARGIN = 0.1  # m/s^2 kept on top of what stopping at STOP_GAP needs
 EASE_AGREE = 0.4  # m/s^2, a model braking this much harder than the lead requires has another reason
 EASE_FLOOR = -0.2  # m/s^2, never ask for less braking than this
 
+# Braking in time for a standing car that came into view late
+EARLY_GAP = 3.0  # m, the stop this braking aims for
+EARLY_DELAY = 0.65  # s until a changed request shows in the car's deceleration, measured on the recorded drives
+EARLY_MIN_DECEL = 1.2  # m/s^2 needed to stop at EARLY_GAP, anything gentler is left to the planner
+EARLY_KEEP_DECEL = 1.0  # m/s^2, once it acts
+EARLY_MAX_DECEL = 3.0  # m/s^2, more than this only when the planner asks for it
+EARLY_RATE = 4.0  # m/s^3
+EARLY_MIN_SPEED = 2.5  # m/s
+EARLY_MAX_DIST = 70.  # m
+EARLY_LEAD_SPEED = 2.  # m/s, the radar's speed of a standing car is a little off in a bend
+EARLY_FRAMES = 3  # in a row
+
 
 def eligible_car(cp) -> bool:
   return cp.carFingerprint == CAR.HYUNDAI_CUSTIN_1ST_GEN and cp.openpilotLongitudinalControl and not cp.radarUnavailable
@@ -95,6 +107,57 @@ class CustinStopGap:
     needed = max(0., cs.vEgo - decel * t) ** 2 / (2. * room) + EASE_MARGIN
     self.ease = min(self.ease + EASE_RATE * dt, EASE_MAX, max(0., min(-needed, EASE_FLOOR) - target))
     return target + self.ease
+
+
+class CustinEarlyStop:
+  """Ask at once for the braking that stopping behind a standing car needs, instead of building it up over seconds.
+  Radar and camera both have to see the car standing. The result is never higher than the planner's request, and any doubt returns that request."""
+  def __init__(self, cp):
+    self.enabled = eligible_car(cp)
+    self.reset()
+
+  def reset(self):
+    self.track = -1
+    self.samples = 0
+    self.extra = 0.
+
+  def _standing_lead(self, sm) -> bool:
+    if not in_control(sm) or sm['controlsState'].longControlState != LongCtrlState.pid:
+      return False
+    lead, model = sm['radarState'].leadOne, sm['modelV2']
+    if not (lead.present and lead.radar and lead.radarTrackId >= 0 and lead.modelProb > 0.5 and abs(lead.vLead) < EARLY_LEAD_SPEED
+            and EARLY_GAP < lead.dRel < EARLY_MAX_DIST and model.leadsV3):
+      return False
+    vision = model.leadsV3[0]
+    return bool(vision.prob > 0.5 and vision.x and vision.v and abs(vision.v[0]) < EARLY_LEAD_SPEED
+                and abs(vision.x[0] - RADAR_TO_CAMERA - lead.dRel) < max(3., 0.15 * lead.dRel))
+
+  def update(self, sm, target: float, dt: float) -> float:
+    """target is the lowest of the planner's candidates. The result is never higher than it."""
+    if not self.enabled:
+      return target
+    cs = sm['carState']
+    if cs.vEgo < EARLY_MIN_SPEED or not isfinite(cs.aEgo) or not self._standing_lead(sm):
+      self.reset()
+      return target
+    lead = sm['radarState'].leadOne
+    if lead.radarTrackId != self.track:
+      self.reset()
+      self.track = lead.radarTrackId
+    self.samples += 1
+    if self.samples < EARLY_FRAMES:
+      return target
+
+    # The car keeps its present deceleration until a new request arrives
+    decel = max(0., -cs.aEgo)
+    speed = max(0., cs.vEgo - decel * EARLY_DELAY)
+    room = lead.dRel - (cs.vEgo + speed) / 2. * EARLY_DELAY - EARLY_GAP
+    closing = max(0., speed - max(0., min(lead.vLead, sm['modelV2'].leadsV3[0].v[0])))
+    needed = closing ** 2 / (2. * max(room, 0.5))
+    if needed < (EARLY_KEEP_DECEL if self.extra > 0. else EARLY_MIN_DECEL):
+      needed = 0.
+    self.extra = min(self.extra + EARLY_RATE * dt, max(0., target + min(needed, EARLY_MAX_DECEL)))
+    return target - self.extra
 
 
 class CustinBraking:
