@@ -1209,6 +1209,14 @@ msgstr "AI Box 車內鏡頭"
 msgid "AI Box can show it"
 msgstr "AI Box 可以顯示"
 
+#: openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py
+msgid "AI Box reads road videos"
+msgstr "AI Box 讀取行車影片"
+
+#: openpilot/selfdrive/ui/sunnypilot/commalive.py
+msgid "AI Box can read them"
+msgstr "AI Box 可以讀取"
+
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
 msgid "Update CommaLive first"
 msgstr "請先更新 CommaLive"

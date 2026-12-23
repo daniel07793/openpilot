@@ -1,6 +1,19 @@
 # custin 與 CommaLive 車端服務
 
-六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，custin17 內建 0.9.17，custin18 內建 0.9.20，custin20 內建 0.9.21。
+六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，custin17 內建 0.9.17，custin18 內建 0.9.20，custin20 內建 0.9.21，custin22 內建 0.9.22。
+
+## 0.9.22 原始畫質與行車影片
+
+AI Box 的即時前方畫面可改用 comma 4 錄影的原始畫質，也能瀏覽和下載行車錄影，需要 0.9.22 以上的 APK。
+
+- 開關在「設定 → 裝置 → AI Box 讀取行車影片」，不必停車或熄火就能切換。全新安裝或從舊版更新時預設開啟。之後的更新、回復上一版和重新安裝都保留車主的選擇。comma 4 有開啟錄音時，小檔會含車內聲音。
+- 權限檔是 `/data/commalive/history`，內容 `1` 為允許。`vehicle/watch.py` 以 `--history-permit` 傳入路徑，`server.py` 每次要求都重新讀取，關閉後新的要求會被拒絕，傳輸中的檔案也會中斷。檔案不存在時才看 `options` 的 `--history`，更新時不變更 `options`。
+- 開關只管錄好的影片，不管即時畫面。原始檔（`fcamera.hevc`）和 `/speed` 測速只在停妥排 P 檔時提供。小檔（`qcamera.ts`）行駛中也可讀取。
+- 即時原始畫質 `/road` 讀取 `narrowRoadEncodeData`，不重新編碼。`encoderd` 在有人讀取時就會開始錄影，所以一定要先由 `loggerd` 讀取。車端只在小畫面有影像時才讀，影像停 1.5 秒就停止。改這個訊息的名稱或錄影啟動順序前，請先通知 CommaLive。
+- 車端是較舊的版本時，開關顯示「請先更新 CommaLive」，不能開啟。
+- 只讀取訊息和錄影檔，不發布訊息、不送 CAN、不寫 Params。
+- 車端套件取自 CommaLive 的 94c3aab。與 0.9.21 相比改了 6 個檔案，23 個檔案的清單、配對協定、`vehicle/pair.py` 和 `telemetry.py` 不變。可從 0.9.21 及更早的支援版本更新，也可回復上一版。
+- 三個畫面同時開啟時，comma 4 的 CPU、溫度與 Wi-Fi 負擔尚未在實車量測。
 
 ## 0.9.21 車內鏡頭
 
@@ -85,4 +98,4 @@ comma 4 畫面沒有這項開關。要關閉時，從電腦執行 `./vehicle.sh 
 - CommaLive 維護車端 `vehicle/pair.py`、`vehicle/_pysrp.py`、探索、限制嘗試、憑證交換、Android 儲存與回覆。僅在使用者要求配對時，helper 才會使用私人 Wi-Fi 的 UDP/TCP 38770。原有串流及已配對探索仍使用 8767 和 38767。
 - custin 在 `/data/commalive/app` 以一般使用者執行 `python3 -I -B vehicle/pair.py`，helper 自行取得 `manage.lock`。安裝、啟用或自動更新均不啟動配對。程式不接入 manager、模型或控制器。
 - stdout 為單行 JSON，每行最多 512 bytes。10 秒內收到 `ready` 事件，`code` 為六個 ASCII 數字組成的字串，`ttl` 為 120 秒。UI 以單調時鐘倒數。收到 `paired` 才顯示成功，`expired` 或 `locked` 需重新取碼。`error` 支援 `wifi`、`busy`、`credentials`、`parked`，其餘顯示一般錯誤。取消時關閉 stdin，回收子程序。輸出不進日誌。
-- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 至 0.9.17 共用監看程式，先以兩個配對模組的 SHA-256 區分 0.9.13，再以 `telemetry.py` 區分 0.9.14 至 0.9.17。0.9.20 和 0.9.21 以監看程式辨識，並核對配對模組與 `telemetry.py`。自行改過這些檔案的安裝會顯示為不支援的版本，不會被覆寫。更新支援 0.9.5、0.9.12、0.9.13、0.9.14、0.9.15、0.9.16、0.9.17、0.9.20，保留原有 credentials、enabled 和 options，僅在從 0.9.14 或更早版本更新時補上一次 `--gps`。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。
+- 車端套件只收錄 bundle.py 指定的 23 個公開檔案。0.9.13 至 0.9.17 共用監看程式，先以兩個配對模組的 SHA-256 區分 0.9.13，再以 `telemetry.py` 區分 0.9.14 至 0.9.17。0.9.20 至 0.9.22 以監看程式辨識，並核對配對模組與 `telemetry.py`。自行改過這些檔案的安裝會顯示為不支援的版本，不會被覆寫。更新支援 0.9.5、0.9.12、0.9.13、0.9.14、0.9.15、0.9.16、0.9.17、0.9.20、0.9.21，保留原有 credentials、enabled 和 options，僅在從 0.9.14 或更早版本更新時補上一次 `--gps`。手動回復上版會暫停自動更新。舊版仍可使用原有配對，要新增六碼配對請先更新車端。

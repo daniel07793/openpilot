@@ -101,9 +101,9 @@ class TestViewer(TestCase):
       return hashlib.sha256(text.encode()).hexdigest()
 
     (app / setup.MARKER).unlink(missing_ok=True)
-    if version == "0.9.20":
+    if version in ("0.9.20", "0.9.21"):
       # Same pairing helper and telemetry as the current release.
-      self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", "# 0.9.20 supervisor\n"): version}))
+      self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", f"# {version} supervisor\n"): version}))
       return
     self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", "# old supervisor\n"): "0.9.13"}))
     if version == "0.9.13":
@@ -114,8 +114,8 @@ class TestViewer(TestCase):
     self.stack.enter_context(patch.dict(setup.TELEMETRY, {stand_in("telemetry.py", f"# {version}\n"): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.21")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20"})
+    self.assertEqual(setup.VERSION, "0.9.22")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20", "0.9.21"})
     self.assertEqual(setup.GPS_OFF_BY_DEFAULT, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
 
   def test_mixed_releases_are_not_recognized(self):
@@ -175,7 +175,7 @@ class TestViewer(TestCase):
   def test_upgrade_from_gps_default_keeps_choice(self):
     setup.install("install", self.root)
     app, options = self.root / "app", self.root / "options"
-    for version in ("0.9.20", "0.9.15", "0.9.16", "0.9.17"):
+    for version in ("0.9.21", "0.9.20", "0.9.15", "0.9.16", "0.9.17"):
       self.make_previous(app, version)
       for choice in ("", "--history", "--gps --history"):
         with self.subTest(version=version, choice=choice):
@@ -187,25 +187,33 @@ class TestViewer(TestCase):
           setup.install("rollback", self.root)
           self.assertEqual(options.read_text(), choice)
 
-  def test_cabin_view_is_offered_once(self):
+  def test_permits_are_offered_once(self):
     setup.install("install", self.root)
-    app, cabin = self.root / "app", self.root / "cabin"
-    self.assertEqual((cabin.read_text(), cabin.stat().st_mode & 0o777), ("1", 0o600))
+    app, permits = self.root / "app", [self.root / name for name in ("cabin", "history")]
+    self.assertEqual([(p.read_text(), p.stat().st_mode & 0o777) for p in permits], [("1", 0o600)] * 2)
+    # Recordings are allowed by their own file, never through the options.
+    self.assertEqual((self.root / "options").read_text(), "--gps")
     self.make_previous(app, "0.9.20")
-    cabin.unlink()
+    for permit in permits:
+      permit.unlink()
     with patch.object(setup, "activate", side_effect=OSError), self.assertRaises(OSError):
       setup.install("auto", self.root)
-    self.assertFalse(cabin.exists())
+    self.assertFalse(any(p.exists() for p in permits))
     setup.install("auto", self.root)
-    self.assertEqual(cabin.read_text(), "1")
-    # Turned off by the owner: updates and reinstalling leave it off.
-    cabin.write_text("0")
-    setup.install("rollback", self.root)
-    setup.install("update", self.root)
-    self.assertEqual(cabin.read_text(), "0")
-    app.rename(self.root / "removed")
-    setup.install("install", self.root)
-    self.assertEqual(cabin.read_text(), "0")
+    self.assertEqual([p.read_text() for p in permits], ["1", "1"])
+    # Turned off by the owner: updates and reinstalling leave it off. Only a missing file is written.
+    for permit, other in (permits, permits[::-1]):
+      with self.subTest(permit=permit.name):
+        permit.write_text("0")
+        other.unlink()
+        setup.install("rollback", self.root)
+        setup.install("update", self.root)
+        self.assertEqual((permit.read_text(), other.read_text()), ("0", "1"))
+        app.rename(self.root / f"removed-{permit.name}")
+        setup.install("install", self.root)
+        self.assertEqual((permit.read_text(), other.read_text()), ("0", "1"))
+        self.make_previous(app, "0.9.20")
+        setup.install("update", self.root)
 
   def test_reinstall_keeps_existing_options(self):
     setup.install("install", self.root)

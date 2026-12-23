@@ -103,9 +103,12 @@ class TestCommaLiveSetting(OpenpilotTestCase):
 
 
 class TestCabinViewSetting(OpenpilotTestCase):
+  name = "cabin"
+  make = staticmethod(commalive.cabin_view_setting)
+
   def setUp(self):
     self.root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "commalive"
-    self.flag = self.root / "cabin"
+    self.flag = self.root / self.name
     self.version = commalive_setup.install.VERSION
     self.enterContext(patch.object(commalive, "ROOT", self.root))
     self.enterContext(patch.object(commalive, "_installed", lambda: self.root.is_dir()))
@@ -113,7 +116,7 @@ class TestCabinViewSetting(OpenpilotTestCase):
     self.enterContext(patch.object(commalive, "pairing_available", lambda: False))
     self.enterContext(patch.object(commalive, "setup_available", lambda: False))
     self.enterContext(patch.object(commalive_setup.install, "app_version", lambda app: self.version))
-    self.setting = commalive.CabinViewSetting()
+    self.setting = self.make()
 
   def open_page(self):
     self.root.mkdir(exist_ok=True)
@@ -166,6 +169,16 @@ class TestCabinViewSetting(OpenpilotTestCase):
       self.setting.set_enabled(True)
     self.assertTrue(self.setting.failed)
     self.assertFalse(self.setting.enabled)
+
+  def test_leaves_the_other_permit_alone(self):
+    self.open_page()
+    self.setting.set_enabled(True)
+    self.assertEqual([p.name for p in self.root.iterdir()], [self.name])
+
+
+class TestRecordingsSetting(TestCabinViewSetting):
+  name = "history"
+  make = staticmethod(commalive.recordings_setting)
 
 
 class TestPairingAvailable(OpenpilotTestCase):

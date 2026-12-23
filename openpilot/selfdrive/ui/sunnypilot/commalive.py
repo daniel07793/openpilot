@@ -1,7 +1,8 @@
-"""Control of the CommaLive viewer. Everything but pairing and the cabin view is offroad only."""
+"""Control of the CommaLive viewer. Everything but pairing and the AI Box permissions is offroad only."""
 import fcntl
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from opendbc.car.structs import car
@@ -91,10 +92,11 @@ class CommaLiveSetting:
       self.refresh(force=True)
 
 
-class CabinViewSetting:
-  """Lets the paired AI Box show the cabin camera, as a mirror while driving. The viewer reads the file for every picture,
-  so a change applies at once and needs no restart."""
-  def __init__(self):
+class PermitSetting:
+  """What a paired AI Box may use. The viewer reads the file for every request, so a change applies at once, also while driving."""
+  def __init__(self, name: str, allowed: Callable[[], str]):
+    self.name = name
+    self.allowed = allowed
     self.enabled = False
     self.installed = False
     self.supported = False
@@ -113,7 +115,7 @@ class CabinViewSetting:
         # An older viewer ignores the switch. Reading the version hashes files, so only do it when the page opens.
         from openpilot.sunnypilot.system.commalive import install
         self.supported = self.installed and install.app_version(ROOT / "app") == install.VERSION
-      flag = ROOT / "cabin"
+      flag = ROOT / self.name
       self.enabled = self.installed and flag.is_file() and _owned(flag) and flag.read_bytes().strip() == b"1"
     except (OSError, ValueError):
       pass
@@ -129,22 +131,32 @@ class CabinViewSetting:
     if not self.installed:
       return tr("Install CommaLive first")
     if self.enabled:
-      return tr("AI Box can show it")
+      return self.allowed()
     return tr("Off") if self.supported else tr("Update CommaLive first")
 
   def set_enabled(self, enabled: bool):
     self.failed = False
     try:
       if _installed() and (self.supported or not enabled):
-        # Keep the file when turned off. Without one, an update turns the view on.
-        with atomic_write(str(ROOT / "cabin"), overwrite=True) as f:
+        # Keep the file when turned off. Without one, an update turns it on.
+        with atomic_write(str(ROOT / self.name), overwrite=True) as f:
           f.write("1" if enabled else "0")
     except OSError:
       self.failed = True
-      cloudlog.warning("Could not update CommaLive cabin view setting")
+      cloudlog.warning(f"Could not update CommaLive {self.name} setting")
     finally:
       self._next_check = 0.
       self.refresh()
+
+
+def cabin_view_setting() -> PermitSetting:
+  # A mirror while driving
+  return PermitSetting("cabin", lambda: tr("AI Box can show it"))
+
+
+def recordings_setting() -> PermitSetting:
+  # The road camera only
+  return PermitSetting("history", lambda: tr("AI Box can read them"))
 
 
 def setup_available() -> bool:
