@@ -101,7 +101,7 @@ class TestViewer(TestCase):
       return hashlib.sha256(text.encode()).hexdigest()
 
     (app / setup.MARKER).unlink(missing_ok=True)
-    if version in ("0.9.20", "0.9.21"):
+    if version in ("0.9.20", "0.9.21", "0.9.22"):
       # Same pairing helper and telemetry as the current release.
       self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", f"# {version} supervisor\n"): version}))
       return
@@ -114,8 +114,8 @@ class TestViewer(TestCase):
     self.stack.enter_context(patch.dict(setup.TELEMETRY, {stand_in("telemetry.py", f"# {version}\n"): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.22")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20", "0.9.21"})
+    self.assertEqual(setup.VERSION, "0.9.23")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20", "0.9.21", "0.9.22"})
     self.assertEqual(setup.GPS_OFF_BY_DEFAULT, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
 
   def test_mixed_releases_are_not_recognized(self):
@@ -175,7 +175,7 @@ class TestViewer(TestCase):
   def test_upgrade_from_gps_default_keeps_choice(self):
     setup.install("install", self.root)
     app, options = self.root / "app", self.root / "options"
-    for version in ("0.9.21", "0.9.20", "0.9.15", "0.9.16", "0.9.17"):
+    for version in ("0.9.22", "0.9.21", "0.9.20", "0.9.15", "0.9.16", "0.9.17"):
       self.make_previous(app, version)
       for choice in ("", "--history", "--gps --history"):
         with self.subTest(version=version, choice=choice):
