@@ -52,6 +52,18 @@ PATH_FRAMES = 3  # in a row
 PATH_KEEP_LAT = 0.6  # m further from the path
 PATH_KEEP_PROB = 0.05
 
+# Something that was followed and now stands in front, such as a scooter at the edge of the lane, stays the lead for as
+# long as it is in the way of the car. The camera likes to go on to the car further ahead, which leaves room to run into it.
+BLOCK_MAX_DIST = 15.  # m
+BLOCK_MAX_LAT = 1.3  # m from the path of the present steering angle, half the width of the car and of a scooter
+BLOCK_MAX_SPEED = 2.  # m/s
+
+# With one vehicle behind another, the camera's lead slows down before it is clear that it means the standing one. That
+# one is then given to the planner as well, next to the one that is followed.
+NEXT_MAX_LAT = 1.2  # m from the path of the present steering angle
+NEXT_MIN_SLOWER = 1.  # m/s, how much slower than the followed one the camera's lead has to be
+NEXT_FRAMES = 3  # in a row
+
 
 class KalmanParams:
   def __init__(self, dt: float):
@@ -178,6 +190,11 @@ def hold_track(lead: capnp._DynamicStructReader, held: Track | None, matched: Tr
   return held if fits else matched
 
 
+def path_offset(track: Track, curvature: float) -> float:
+  """How far an object is to the left of where the car is steering to. Curvature is positive to the right."""
+  return track.yRel + curvature * (track.dRel + RADAR_TO_CAMERA) ** 2 / 2.
+
+
 class StandingLead:
   """Finds a standing radar object on the path of the present steering angle before the camera confirms it."""
   def __init__(self):
@@ -190,12 +207,11 @@ class StandingLead:
   def _fits(self, track: Track, v_ego: float, curvature: float, lead: capnp._DynamicStructReader, lead_prob: float) -> bool:
     keep = track.identifier == self.track_id
     vision_dist = lead.x[0] - RADAR_TO_CAMERA
-    y_path = -curvature * (track.dRel + RADAR_TO_CAMERA) ** 2 / 2.  # curvature is positive to the right
     max_lat = max(PATH_MAX_LAT, PATH_LAT_SLOPE * track.dRel) + (PATH_KEEP_LAT if keep else 0.)
     if not (0. < track.dRel < PATH_MAX_DIST and abs(track.vLead) < PATH_MAX_LEAD_SPEED and
             lead_prob > (PATH_KEEP_PROB if keep else PATH_MIN_PROB) and
             abs(track.dRel - vision_dist) < max(vision_dist * .25, 5.) and
-            abs(track.yRel - y_path) < max_lat):
+            abs(path_offset(track, curvature)) < max_lat):
       return False
     return keep or v_ego ** 2 / (2. * max(track.dRel - PATH_STOP_DIST, 1.)) > PATH_MIN_DECEL
 
@@ -209,6 +225,47 @@ class StandingLead:
     track = min(ready, key=lambda t: t.dRel, default=None)
     self.track_id = -1 if track is None else track.identifier
     return track
+
+
+class BlockingLead:
+  """Remembers which objects were followed with the camera's confirmation and finds the nearest that stands in the way."""
+  def __init__(self):
+    self.followed: set[int] = set()
+
+  def update(self, curvature: float | None, lead: dict[str, Any], tracks: dict[int, Track]) -> Track | None:
+    """lead is the one that would be used otherwise. The result is always nearer than it."""
+    if lead['present'] and lead['radar'] and lead['modelProb'] > .5:
+      self.followed.add(lead['radarTrackId'])
+    self.followed &= tracks.keys()
+    if curvature is None:
+      return None
+    blocking = [t for t in (tracks[i] for i in self.followed) if 0. < t.dRel < BLOCK_MAX_DIST and abs(t.vLead) < BLOCK_MAX_SPEED
+                and abs(path_offset(t, curvature)) < BLOCK_MAX_LAT]
+    track = min(blocking, key=lambda t: t.dRel, default=None)
+    return track if track is not None and (not lead['present'] or track.dRel < lead['dRel']) else None
+
+
+class NextLead:
+  """Finds the standing object that the camera's lead is turning into while a moving one is still followed."""
+  def __init__(self):
+    self.counts: dict[int, int] = {}
+
+  def update(self, curvature: float | None, lead_msg: capnp._DynamicStructReader, lead: dict[str, Any],
+             tracks: dict[int, Track]) -> Track | None:
+    fits = []
+    if (curvature is not None and lead['present'] and lead['radar'] and lead['modelProb'] > .5 and
+        lead['vLead'] > PATH_MAX_LEAD_SPEED and lead_msg.v[0] < lead['vLead'] - NEXT_MIN_SLOWER):
+      vision_dist = lead_msg.x[0] - RADAR_TO_CAMERA
+      fits = [i for i, t in tracks.items() if i != lead['radarTrackId'] and 0. < t.dRel < PATH_MAX_DIST and
+              abs(t.vLead) < PATH_MAX_LEAD_SPEED and abs(t.dRel - vision_dist) < max(vision_dist * .25, 5.) and
+              abs(path_offset(t, curvature)) < NEXT_MAX_LAT]
+    self.counts = {i: self.counts.get(i, 0) + 1 for i in fits}
+    return min((tracks[i] for i, count in self.counts.items() if count >= NEXT_FRAMES), key=lambda t: t.dRel, default=None)
+
+
+def stop_distance(lead: dict[str, Any]) -> float:
+  """Where a lead that brakes comes to a stop."""
+  return lead['dRel'] + max(lead['vLead'], 0.) ** 2 / (2 * LEAD_BRAKE)
 
 
 def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: float, model_v_ego: float, lead_prob: float):
@@ -290,6 +347,8 @@ class RadarD:
     self.hold_leads = bool(CP_SP.flags & HyundaiFlagsSP.RADAR_OBJECT_LIST) if CP.brand == "hyundai" else False
     self.held_ids = [-1, -1]
     self.standing_lead = StandingLead() if self.hold_leads else None
+    self.blocking_lead = BlockingLead()
+    self.next_lead = NextLead()
 
   def _curvature(self, sm: messaging.SubMaster) -> float | None:
     """Curvature the car is steering. Without it radard works as before, so it is not part of all_checks."""
@@ -300,6 +359,21 @@ class RadarD:
 
   def _held(self, i: int) -> Track | None:
     return self.tracks.get(self.held_ids[i]) if self.hold_leads else None
+
+  def _add_standing(self, curvature: float | None, leads_v3, leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add standing objects that the choice of the camera's lead leaves out. Never to brake less."""
+    one, two = leads
+    # the planner moves a lead on with the camera's acceleration if it has a modelProb, so only when the camera sees it standing
+    track = self.blocking_lead.update(curvature, one, self.tracks)
+    if track is not None:
+      return [track.get_RadarState(self.lead_prob_filters[0].x if leads_v3[0].v[0] < BLOCK_MAX_SPEED else 0.), two]
+
+    track = self.next_lead.update(curvature, leads_v3[0], one, self.tracks)
+    if track is not None:
+      standing = track.get_RadarState()
+      if not two['present'] or two['radarTrackId'] == one['radarTrackId'] or stop_distance(standing) < stop_distance(two):
+        two = standing
+    return [one, two]
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
@@ -349,18 +423,21 @@ class RadarD:
           self.lead_prob_filters[i].update(lead_prob)
 
       standing = None
+      curvature = self._curvature(sm) if self.hold_leads else None
       if self.standing_lead is not None and self.ready:
-        standing = self.standing_lead.update(self.v_ego, self._curvature(sm), leads_v3[0], self.lead_prob_filters[0].x, self.tracks)
+        standing = self.standing_lead.update(self.v_ego, curvature, leads_v3[0], self.lead_prob_filters[0].x, self.tracks)
 
       leads = [get_lead(self.v_ego, self.ready, self.tracks, leads_v3[i], model_v_ego, self.lead_prob_filters[i].x,
                         self.CP, self.CP_SP, low_speed_override=i == 0, held=self._held(i), standing=standing if i == 0 else None)
                for i in range(2)]
-      self.radar_state.leadOne, self.radar_state.leadTwo = leads
       for i, lead in enumerate(leads):
         if not lead['present']:
           self.held_ids[i] = -1
         elif lead['radar'] and lead['modelProb'] > .5:  # a low speed lead without the camera's confirmation is not held
           self.held_ids[i] = lead['radarTrackId']
+      if self.hold_leads:
+        leads = self._add_standing(curvature, leads_v3, leads)
+      self.radar_state.leadOne, self.radar_state.leadTwo = leads
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
