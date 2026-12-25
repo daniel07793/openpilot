@@ -64,6 +64,17 @@ NEXT_MAX_LAT = 1.2  # m from the path of the present steering angle
 NEXT_MIN_SLOWER = 1.  # m/s, how much slower than the followed one the camera's lead has to be
 NEXT_FRAMES = 3  # in a row
 
+# When the camera places its lead too far away for the radar object that it means, that object is given to the planner as
+# well. It has to be on the path, slower than the car and where the camera sees its lead across the lane.
+NEAR_MIN_RATIO = 0.6  # of the camera's distance
+NEAR_MIN_DIST = 5.  # m nearer than the followed one
+NEAR_MAX_DIST = 70.  # m
+NEAR_MAX_LAT = 0.9  # m from the path of the present steering angle
+NEAR_MAX_CAMERA_LAT = 1.  # m from the camera's lead
+NEAR_MIN_SLOWER = 2.  # m/s, how much slower than the car the object and the camera's lead have to be
+NEAR_MAX_FASTER = 7.  # m/s, how much faster than the camera's lead the object may be
+NEAR_FRAMES = 4  # in a row
+
 
 class KalmanParams:
   def __init__(self, dt: float):
@@ -263,6 +274,31 @@ class NextLead:
     return min((tracks[i] for i, count in self.counts.items() if count >= NEXT_FRAMES), key=lambda t: t.dRel, default=None)
 
 
+class NearerLead:
+  """Finds the moving radar object that the camera means but places too far away. Standing ones are left to the others."""
+  def __init__(self):
+    self.counts: dict[int, int] = {}
+
+  def _fits(self, track: Track, v_ego: float, curvature: float, lead_msg: capnp._DynamicStructReader) -> bool:
+    vision_dist = lead_msg.x[0] - RADAR_TO_CAMERA
+    # the camera is right about the direction of its lead, or it puts it on the bend of the road at the wrong distance
+    ratio = track.dRel / max(vision_dist, 1.)
+    camera_lat = min(abs(track.yRel + lead_msg.y[0] * ratio), abs(track.yRel + lead_msg.y[0] * ratio ** 2))
+    return (NEAR_MIN_RATIO * vision_dist < track.dRel < min(vision_dist, NEAR_MAX_DIST) and
+            PATH_MAX_LEAD_SPEED < track.vLead < min(v_ego - NEAR_MIN_SLOWER, lead_msg.v[0] + NEAR_MAX_FASTER) and
+            abs(path_offset(track, curvature)) < NEAR_MAX_LAT and camera_lat < NEAR_MAX_CAMERA_LAT)
+
+  def update(self, v_ego: float, curvature: float | None, lead_msg: capnp._DynamicStructReader, lead: dict[str, Any],
+             tracks: dict[int, Track]) -> Track | None:
+    fits = []
+    if (curvature is not None and v_ego > PATH_MIN_SPEED and lead['present'] and lead['modelProb'] > .5 and
+        lead_msg.v[0] < v_ego - NEAR_MIN_SLOWER):
+      fits = [i for i, t in tracks.items() if i != lead['radarTrackId'] and 0. < t.dRel < lead['dRel'] - NEAR_MIN_DIST and
+              self._fits(t, v_ego, curvature, lead_msg)]
+    self.counts = {i: self.counts.get(i, 0) + 1 for i in fits}
+    return min((tracks[i] for i, count in self.counts.items() if count >= NEAR_FRAMES), key=lambda t: t.dRel, default=None)
+
+
 def stop_distance(lead: dict[str, Any]) -> float:
   """Where a lead that brakes comes to a stop."""
   return lead['dRel'] + max(lead['vLead'], 0.) ** 2 / (2 * LEAD_BRAKE)
@@ -349,6 +385,7 @@ class RadarD:
     self.standing_lead = StandingLead() if self.hold_leads else None
     self.blocking_lead = BlockingLead()
     self.next_lead = NextLead()
+    self.nearer_lead = NearerLead()
 
   def _curvature(self, sm: messaging.SubMaster) -> float | None:
     """Curvature the car is steering. Without it radard works as before, so it is not part of all_checks."""
@@ -360,19 +397,20 @@ class RadarD:
   def _held(self, i: int) -> Track | None:
     return self.tracks.get(self.held_ids[i]) if self.hold_leads else None
 
-  def _add_standing(self, curvature: float | None, leads_v3, leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Add standing objects that the choice of the camera's lead leaves out. Never to brake less."""
+  def _add_nearer(self, curvature: float | None, leads_v3, leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add objects that the choice of the camera's lead leaves out. Never to brake less."""
     one, two = leads
     # the planner moves a lead on with the camera's acceleration if it has a modelProb, so only when the camera sees it standing
     track = self.blocking_lead.update(curvature, one, self.tracks)
     if track is not None:
       return [track.get_RadarState(self.lead_prob_filters[0].x if leads_v3[0].v[0] < BLOCK_MAX_SPEED else 0.), two]
 
-    track = self.next_lead.update(curvature, leads_v3[0], one, self.tracks)
-    if track is not None:
-      standing = track.get_RadarState()
-      if not two['present'] or two['radarTrackId'] == one['radarTrackId'] or stop_distance(standing) < stop_distance(two):
-        two = standing
+    for track in (self.next_lead.update(curvature, leads_v3[0], one, self.tracks),
+                  self.nearer_lead.update(self.v_ego, curvature, leads_v3[0], one, self.tracks)):
+      if track is not None:
+        nearer = track.get_RadarState()
+        if not two['present'] or two['radarTrackId'] == one['radarTrackId'] or stop_distance(nearer) < stop_distance(two):
+          two = nearer
     return [one, two]
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
@@ -436,7 +474,7 @@ class RadarD:
         elif lead['radar'] and lead['modelProb'] > .5:  # a low speed lead without the camera's confirmation is not held
           self.held_ids[i] = lead['radarTrackId']
       if self.hold_leads:
-        leads = self._add_standing(curvature, leads_v3, leads)
+        leads = self._add_nearer(curvature, leads_v3, leads)
       self.radar_state.leadOne, self.radar_state.leadTwo = leads
 
   def publish(self, pm: messaging.PubMaster):
