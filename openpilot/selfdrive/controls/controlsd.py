@@ -11,7 +11,9 @@ from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority
 from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
+from opendbc.car.hyundai.values import CAR as HYUNDAI
 from opendbc.car.vehicle_model import VehicleModel
+from openpilot.selfdrive.controls.lib.custin_lane_centering import LaneCentering
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -53,6 +55,9 @@ class Controls(ControlsExt):
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+
+    self.lane_centering = LaneCentering() if self.CP.carFingerprint == HYUNDAI.HYUNDAI_CUSTIN_1ST_GEN else None
+    self.centering_curvature = 0.0
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -131,6 +136,9 @@ class Controls(ControlsExt):
 
     if not CC.latActive:
       self.LaC.reset()
+      if self.lane_centering is not None:
+        self.lane_centering.reset()
+        self.centering_curvature = 0.0
     if not CC.longActive:
       self.LoC.reset()
 
@@ -143,7 +151,7 @@ class Controls(ControlsExt):
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      new_desired_curvature = model_v2.action.desiredCurvature + self.get_centering_curvature(CS, model_v2) if CC.latActive else self.curvature
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
@@ -167,6 +175,12 @@ class Controls(ControlsExt):
         setattr(actuators, p, 0.0)
 
     return CC, lac_log
+
+  def get_centering_curvature(self, CS, model_v2) -> float:
+    if self.lane_centering is not None and self.sm.updated['modelV2']:
+      allowed = not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker) and model_v2.meta.laneChangeState == LaneChangeState.off
+      self.centering_curvature = self.lane_centering.update(allowed, CS.vEgo, model_v2, CS.leftBlindspot, CS.rightBlindspot)
+    return self.centering_curvature
 
   def publish(self, CC, lac_log):
     CS = self.sm['carState']
