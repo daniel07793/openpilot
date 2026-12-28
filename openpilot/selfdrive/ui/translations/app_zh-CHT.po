@@ -1214,8 +1214,8 @@ msgid "AI Box reads road videos"
 msgstr "AI Box 讀取行車影片"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
-msgid "AI Box can read them"
-msgstr "AI Box 可以讀取"
+msgid "AI Box can read videos and trips"
+msgstr "AI Box 可以讀取影片與行車資料"
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
 msgid "Update CommaLive first"

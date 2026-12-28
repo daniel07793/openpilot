@@ -155,8 +155,8 @@ def cabin_view_setting() -> PermitSetting:
 
 
 def recordings_setting() -> PermitSetting:
-  # The road camera only
-  return PermitSetting("history", lambda: tr("AI Box can read them"))
+  # The road camera and the trip summaries (speed, braking and assistance, without GPS)
+  return PermitSetting("history", lambda: tr("AI Box can read videos and trips"))
 
 
 def setup_available() -> bool:

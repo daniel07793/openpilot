@@ -1216,7 +1216,7 @@ msgid "AI Box reads road videos"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py
-msgid "AI Box can read them"
+msgid "AI Box can read videos and trips"
 msgstr ""
 
 #: openpilot/selfdrive/ui/sunnypilot/commalive.py

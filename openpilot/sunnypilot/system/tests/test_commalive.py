@@ -1,11 +1,31 @@
 import contextlib
 import hashlib
+import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
 from openpilot.sunnypilot.system.commalive import install as setup
+
+# Runs the permission that the bundled server.py itself hands to its trip archive. Prints the response for /journeys.
+TRIPS = """
+import ast, json, sys
+from pathlib import Path
+from types import SimpleNamespace as Data
+sys.path.insert(0, ".")
+import server
+from journeys import JourneyArchive
+call, = (n for n in ast.walk(ast.parse(Path("server.py").read_text())) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "JourneyArchive")
+names = {**vars(server), "server": Data(history_permit=Path(sys.argv[1])), "args": Data(trip_history=sys.argv[2] == "1")}
+allowed = eval(compile(ast.Expression(call.args[2]), "server.py", "eval"), names)
+codes = []
+handler = Data(send_error=codes.append, headers_for=lambda *_: codes.append(200), wfile=Data(write=lambda _: None))
+JourneyArchive(".", lambda: True, allowed).serve(handler, "/journeys")
+print(json.dumps(codes))
+"""
 
 
 class TestViewer(TestCase):
@@ -101,7 +121,7 @@ class TestViewer(TestCase):
       return hashlib.sha256(text.encode()).hexdigest()
 
     (app / setup.MARKER).unlink(missing_ok=True)
-    if version in ("0.9.20", "0.9.21", "0.9.22"):
+    if version in ("0.9.20", "0.9.21", "0.9.22", "0.9.23"):
       # Same pairing helper and telemetry as the current release.
       self.stack.enter_context(patch.dict(setup.WATCH, {stand_in("vehicle/watch.py", f"# {version} supervisor\n"): version}))
       return
@@ -114,8 +134,9 @@ class TestViewer(TestCase):
     self.stack.enter_context(patch.dict(setup.TELEMETRY, {stand_in("telemetry.py", f"# {version}\n"): version}))
 
   def test_versions(self):
-    self.assertEqual(setup.VERSION, "0.9.23")
-    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20", "0.9.21", "0.9.22"})
+    self.assertEqual(setup.VERSION, "0.9.29")
+    self.assertEqual(setup.PREVIOUS_VERSIONS, {"0.9.5", "0.9.12", "0.9.13", "0.9.14", "0.9.15", "0.9.16", "0.9.17", "0.9.20", "0.9.21", "0.9.22",
+                                                "0.9.23"})
     self.assertEqual(setup.GPS_OFF_BY_DEFAULT, {"0.9.5", "0.9.12", "0.9.13", "0.9.14"})
 
   def test_mixed_releases_are_not_recognized(self):
@@ -175,7 +196,7 @@ class TestViewer(TestCase):
   def test_upgrade_from_gps_default_keeps_choice(self):
     setup.install("install", self.root)
     app, options = self.root / "app", self.root / "options"
-    for version in ("0.9.22", "0.9.21", "0.9.20", "0.9.15", "0.9.16", "0.9.17"):
+    for version in ("0.9.23", "0.9.22", "0.9.21", "0.9.20", "0.9.15", "0.9.16", "0.9.17"):
       self.make_previous(app, version)
       for choice in ("", "--history", "--gps --history"):
         with self.subTest(version=version, choice=choice):
@@ -214,6 +235,19 @@ class TestViewer(TestCase):
         self.assertEqual((permit.read_text(), other.read_text()), ("0", "1"))
         self.make_previous(app, "0.9.20")
         setup.install("update", self.root)
+
+  def test_recordings_switch_decides_on_trips(self):
+    app, permit = self.root / "app", self.root / "history"
+    self.root.mkdir()
+    setup.unpack(app)
+    # Without the file, --trip-history in the options decides.
+    for state, option, code in (("1", False, 200), ("0", False, 403), ("1", True, 200), ("0", True, 403), (None, False, 403), (None, True, 200)):
+      with self.subTest(state=state, option=option):
+        permit.unlink(missing_ok=True)
+        if state is not None:
+          permit.write_text(state)
+        output = subprocess.check_output([sys.executable, "-I", "-B", "-c", TRIPS, permit, str(int(option))], cwd=app, timeout=10)
+        self.assertEqual(json.loads(output), [code])
 
   def test_reinstall_keeps_existing_options(self):
     setup.install("install", self.root)
