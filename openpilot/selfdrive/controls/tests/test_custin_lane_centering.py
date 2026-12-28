@@ -6,6 +6,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib import custin_lane_centering as lc
 from openpilot.selfdrive.controls.lib.custin_lane_centering import LaneCentering
+from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 X = np.array(ModelConstants.X_IDXS)
@@ -23,9 +24,15 @@ def frame(offset=0.0, curvature=BEND, width=3.3, prob=0.99, ahead=0.0, coming=No
   return SimpleNamespace(orientation=SimpleNamespace(t=t, z=yaw), action=SimpleNamespace(desiredCurvature=curvature), laneLines=lines, laneLineProbs=[prob] * 4)
 
 
-def run(centering, seconds, allowed=True, v=V, blocked=(False, False), **kw):
+def run(centering, seconds, allowed=True, v=V, blocked=(False, False), tracks=(), **kw):
   model = frame(**kw)
-  return [centering.update(allowed, v, model, *blocked) * v ** 2 for _ in range(round(seconds / DT_MDL))]
+  return [centering.update(allowed, v, model, *blocked, tracks) * v ** 2 for _ in range(round(seconds / DT_MDL))]
+
+
+def vehicle(distance, side, closing=0.0, curvature=BEND, offset=0.4, lateral=3.3):
+  """A radar point in the lane next to ours, side 1 is right"""
+  x = distance + RADAR_TO_CAMERA
+  return SimpleNamespace(dRel=distance, yRel=-(-offset + curvature * x ** 2 / 2 + side * lateral), vRel=-closing)
 
 
 class TestLaneCentering(OpenpilotTestCase):
@@ -113,6 +120,42 @@ class TestLaneCentering(OpenpilotTestCase):
     run(self.c, 8, offset=0.4)
     run(self.c, 0.05, offset=0.4, ahead=0.8)
     assert run(self.c, 1, offset=0.4)[-1] < -0.1
+
+  def test_vehicle_about_to_be_passed(self):
+    """In this bend to the right the request goes to the left"""
+    for track in (vehicle(5, -1), vehicle(7.5, -1, closing=-2), vehicle(20, -1, closing=6), vehicle(38, -1, closing=10)):
+      self.c.reset()
+      assert run(self.c, 8, offset=0.4)[-1] < -0.1
+      accel = run(self.c, 2.5, offset=0.4, tracks=[track])
+      assert abs(accel[-1]) < 1e-9, track
+      assert np.max(np.abs(np.diff(accel))) <= lc.RATE_TRAFFIC * DT_MDL + 1e-9
+
+  def test_vehicle_that_does_not_matter(self):
+    oncoming = vehicle(20, -1, closing=2 * V)
+    standing = vehicle(20, -1, closing=V)
+    for track in (vehicle(12, -1), vehicle(25, -1, closing=2), vehicle(38, -1, closing=-3), vehicle(5, 1), vehicle(5, -1, lateral=0.5),
+                  vehicle(5, -1, lateral=7.0), oncoming, standing):
+      self.c.reset()
+      other = LaneCentering()
+      assert run(self.c, 8, offset=0.4, tracks=[track]) == run(other, 8, offset=0.4), track
+
+  def test_one_radar_blip_does_not_matter(self):
+    run(self.c, 8, offset=0.4)
+    run(self.c, 0.1, offset=0.4, tracks=[vehicle(5, -1)])
+    assert run(self.c, 1, offset=0.4)[-1] < -0.1
+
+  def test_vehicle_between_radar_and_blind_spot(self):
+    """Out of sight of the front radar and not yet seen by the sensors at the rear: still held, then the correction comes back slowly"""
+    run(self.c, 8, offset=0.4)
+    run(self.c, 2, offset=0.4, tracks=[vehicle(3, -1)])
+    assert not np.any(run(self.c, lc.TRAFFIC_HOLD - 0.1, offset=0.4))
+    accel = run(self.c, 6, offset=0.4)
+    assert accel[-1] < -0.1
+    assert np.max(np.abs(np.diff(accel))) <= lc.RATE * DT_MDL + 1e-9
+
+  def test_blind_spot_is_faster_than_the_radar(self):
+    run(self.c, 8, offset=0.4)
+    assert abs(run(self.c, 0.5, offset=0.4, tracks=[vehicle(5, -1)], blocked=(True, False))[-1]) < 1e-9
 
   def test_no_model_output(self):
     model = frame(offset=0.4)

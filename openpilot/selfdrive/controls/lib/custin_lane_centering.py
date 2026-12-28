@@ -3,11 +3,12 @@
 The driving model asks for a line 0.2-0.5 m towards the inside of a bend. This adds a small outward steering request that stays
 steady through the whole bend: it comes in and goes out with the bend itself and is only adjusted slowly, so that it does not
 pull in turns with the model. It only ever steers to the outside of the bend ahead, and it fades out once the
-car is past the middle.
+car is past the middle. It also ends in time before the car passes a vehicle in the lane on that side.
 """
 import numpy as np
 
 from openpilot.common.realtime import DT_MDL
+from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
 
 MIN_SPEED = 30 / 3.6  # m/s
 MIN_LINE_PROB = 0.7
@@ -33,6 +34,17 @@ PAST = 0.30  # m past the middle, where nothing is left of the request
 RATE = 0.03  # m/s^3, comes and goes over a few seconds
 RATE_RELEASE = 0.50  # m/s^3, when it has to go
 
+# A vehicle in the next lane that we are about to pass. The blind spot light comes on early for those from behind, but for these only
+# once they are beside us, and the car needs a few seconds to get back to the model's line
+TRAFFIC_NEAR = 8.0  # m ahead
+TRAFFIC_TIME = 4.0  # s until we are at its rear
+TRAFFIC_RANGE = 60.0  # m
+TRAFFIC_LANE = (2.0, 5.0)  # m to the side of the middle of our lane
+TRAFFIC_SPEED = 2.0  # m/s over ground, our way: guard rails, signs and oncoming traffic do not count
+TRAFFIC_SEEN = 0.2  # s
+TRAFFIC_HOLD = 2.0  # s
+RATE_TRAFFIC = 0.10  # m/s^3
+
 
 class LaneCentering:
   def __init__(self) -> None:
@@ -47,6 +59,8 @@ class LaneCentering:
     self.lost = 0  # frames without clear lines
     self.widening = 0.0  # m, how much wider the lane gets ahead
     self.hold = 0  # frames without correction left, after a widening lane
+    self.traffic_seen = {-1: 0, 1: 0}  # frames in a row with a vehicle we are about to pass, by side
+    self.traffic_hold = {-1: 0, 1: 0}  # frames left in which it still counts
 
   def _update_lane(self, v_ego: float, model) -> None:
     self.hold = max(0, self.hold - 1)
@@ -71,9 +85,28 @@ class LaneCentering:
         self.offset = None
         self.position = 0.0
 
-  def update(self, allowed: bool, v_ego: float, model, left_blocked: bool = False, right_blocked: bool = False) -> float:
+  def _update_traffic(self, v_ego: float, model, tracks) -> None:
+    found = set()
+    if len(model.laneLines) >= 4:
+      left, right = model.laneLines[1], model.laneLines[2]
+      for track in tracks:
+        near = track.dRel < TRAFFIC_NEAR or track.dRel < min(-track.vRel * TRAFFIC_TIME, TRAFFIC_RANGE)
+        if near and v_ego + track.vRel > TRAFFIC_SPEED:
+          x = track.dRel + RADAR_TO_CAMERA
+          y = -track.yRel - (np.interp(x, left.x, left.y) + np.interp(x, right.x, right.y)) / 2
+          if TRAFFIC_LANE[0] < abs(y) < TRAFFIC_LANE[1]:
+            found.add(1 if y > 0 else -1)
+    for side in (-1, 1):
+      self.traffic_seen[side] = self.traffic_seen[side] + 1 if side in found else 0
+      if self.traffic_seen[side] >= round(TRAFFIC_SEEN / DT_MDL):
+        self.traffic_hold[side] = round(TRAFFIC_HOLD / DT_MDL)
+      else:
+        self.traffic_hold[side] = max(0, self.traffic_hold[side] - 1)
+
+  def update(self, allowed: bool, v_ego: float, model, left_blocked: bool = False, right_blocked: bool = False, tracks=()) -> float:
     """Call once per model frame. Returns the curvature to add to the model's request, positive to the right."""
     self._update_lane(v_ego, model)
+    self._update_traffic(v_ego, model, tracks)
     yaw = model.orientation
     if len(yaw.z) > 0:
       start, end = np.interp(BEND_WINDOW, yaw.t, yaw.z)  # rad
@@ -97,6 +130,8 @@ class LaneCentering:
       if not allowed or v_ego < MIN_SPEED or self.hold > 0 or blocked or accel * self.position > abs(accel) * PAST:
         target, rate = 0.0, RATE_RELEASE
         break
+      if (accel > 0 and self.traffic_hold[1] > 0) or (accel < 0 and self.traffic_hold[-1] > 0):
+        target, rate = 0.0, RATE_TRAFFIC
 
     self.accel = float(np.clip(target, self.accel - rate * DT_MDL, self.accel + rate * DT_MDL))
     return self.accel / max(v_ego, MIN_SPEED) ** 2

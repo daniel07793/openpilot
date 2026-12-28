@@ -31,6 +31,8 @@ State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 
+RADAR_TIMEOUT = 0.5  # s
+
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
 
@@ -48,7 +50,8 @@ class Controls(ControlsExt):
 
     self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext,
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + self.sm_services_ext +
+                                  (['radarTracks'] if self.CP.carFingerprint == HYUNDAI.HYUNDAI_CUSTIN_1ST_GEN else []),
                                   poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
@@ -179,7 +182,10 @@ class Controls(ControlsExt):
   def get_centering_curvature(self, CS, model_v2) -> float:
     if self.lane_centering is not None and self.sm.updated['modelV2']:
       allowed = not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker) and model_v2.meta.laneChangeState == LaneChangeState.off
-      self.centering_curvature = self.lane_centering.update(allowed, CS.vEgo, model_v2, CS.leftBlindspot, CS.rightBlindspot)
+      # without a working radar the blind spot sensors are all there is
+      radar_age = (self.sm.logMonoTime['modelV2'] - self.sm.logMonoTime['radarTracks']) * 1e-9
+      tracks = self.sm['radarTracks'].points if self.sm.valid['radarTracks'] and abs(radar_age) < RADAR_TIMEOUT else ()
+      self.centering_curvature = self.lane_centering.update(allowed, CS.vEgo, model_v2, CS.leftBlindspot, CS.rightBlindspot, tracks)
     return self.centering_curvature
 
   def publish(self, CC, lac_log):
