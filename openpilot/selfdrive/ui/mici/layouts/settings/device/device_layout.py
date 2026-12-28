@@ -16,6 +16,7 @@ from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsP
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.sunnypilot.commalive import CommaLiveSetting, cabin_view_setting, open_setup, pairing_available, recordings_setting
 from openpilot.system.ui.lib.application import gui_app, MousePos
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import ReviewTrainingGuideSP
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
@@ -213,8 +214,9 @@ class DeviceLayoutMici(NavScroller):
     cabin_cam_btn.set_enabled(lambda: ui_state.is_offroad())
 
     review_training_guide_btn = BigButton("review\ntraining guide", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
+    review_cls = ReviewTrainingGuideSP if gui_app.sunnypilot_ui() else ReviewTrainingGuide
     review_training_guide_btn.set_click_callback(lambda: gui_app.push_widget(
-      ReviewTrainingGuide(completed_callback=lambda: gui_app.pop_widgets_to(self, self._update_toggles))))
+      review_cls(completed_callback=lambda: gui_app.pop_widgets_to(self, self._update_toggles))))
     review_training_guide_btn.set_enabled(lambda: ui_state.is_offroad())
 
     terms_btn = BigButton("terms &\nconditions", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
