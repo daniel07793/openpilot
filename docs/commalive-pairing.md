@@ -1,11 +1,19 @@
 # custin 與 CommaLive 車端服務
 
-六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，custin17 內建 0.9.17，custin18 內建 0.9.20，custin20 內建 0.9.21，custin22 內建 0.9.22，custin23 內建 0.9.23，custin31 內建 0.9.29。
+六位數配對自 custin14（CommaLive 0.9.14）起提供。custin15 內建 0.9.15，custin16 內建 0.9.16，custin17 內建 0.9.17，custin18 內建 0.9.20，custin20 內建 0.9.21，custin22 內建 0.9.22，custin23 內建 0.9.23，custin31 內建 0.9.29，custin32 內建 0.9.36。
+
+## 0.9.36 行駛中可同步行程和下載原始錄影
+
+- `/archive/<key>/full`、`/journeys` 和 `/speed` 不再要求停妥排 P 檔。「AI Box 讀取行車影片」開關、一次一個檔案、限速和即時影像優先都不變。
+- **配對仍須排 P 檔、完全靜止，而且輔助沒有介入**，這是車主的決定。設定畫面和 `vehicle/pair.py` 都沒有改，照舊各自檢查。若日後要放寬，必須先處理設定畫面在行駛中蓋住駕駛監控警告的問題（第一段無反應警告沒有聲音）。
+- 安裝、更新、回復上一版和啟用開關仍須熄火。
+- 車端套件取自 CommaLive 的 188abaa。不要用 4f8969c，那一版的 `vehicle/pair.py` 拿掉了 P 檔檢查。與 0.9.29 相比改了 `server.py`、`archive.py`、`journeys.py`、`vehicle/watch.py`、`web/app.js` 和 `web/cockpit.js`，23 個檔案的清單、權限檔和選項不變。可從 0.9.29 及更早的支援版本更新，也可回復上一版。
+- 尚未在 comma 4 或實車驗證，行駛中的 CPU 負載也還沒在 comma 4 上量過。
 
 ## 0.9.29 行程同步跟著行車影片開關
 
 - AI Box 的「同步行程」改由「設定 → 裝置 → AI Box 讀取行車影片」同一個開關管理，也就是權限檔 `/data/commalive/history`。先前要在 `options` 加上 `--trip-history` 才能用，安裝程式從不加入，所以一直無法同步。
-- 開關開著的車更新後，已配對的盒子就能讀取行程摘要（車速、煞車、輔助狀態，不含 GPS 和影片），不會另外詢問。開關關閉時 `/journeys` 回應 403。只在車端服務執行中、停妥排 P 檔時提供。
+- 開關開著的車更新後，已配對的盒子就能讀取行程摘要（車速、煞車、輔助狀態，不含 GPS 和影片），不會另外詢問。開關關閉時 `/journeys` 回應 403。只在車端服務執行中提供。0.9.36 之前還須停妥排 P 檔。
 - 和影片一樣，開關檔存在時以開關為準，檔案不存在時才看 `options` 的 `--trip-history`。
 - `/config` 多了 `tripSwitch`，`tripHistory` 每次要求都重新讀取開關。更新時不變更 `options`、權限檔和配對。
 - 車端套件取自 CommaLive 的 d36d500。與 0.9.23 相比改了 `server.py`、`journeys.py`、`vehicle/watch.py`、`web/app.js`、`web/cockpit.js` 和 `web/sw.js`，23 個檔案的清單不變。可從 0.9.23 及更早的支援版本更新，也可回復上一版。
@@ -24,7 +32,7 @@ AI Box 的即時前方畫面可改用 comma 4 錄影的原始畫質，也能瀏�
 
 - 開關在「設定 → 裝置 → AI Box 讀取行車影片」，不必停車或熄火就能切換。全新安裝或從舊版更新時預設開啟。之後的更新、回復上一版和重新安裝都保留車主的選擇。comma 4 有開啟錄音時，小檔會含車內聲音。
 - 權限檔是 `/data/commalive/history`，內容 `1` 為允許。`vehicle/watch.py` 以 `--history-permit` 傳入路徑，`server.py` 每次要求都重新讀取，關閉後新的要求會被拒絕，傳輸中的檔案也會中斷。檔案不存在時才看 `options` 的 `--history`，更新時不變更 `options`。
-- 開關只管錄好的影片，不管即時畫面。原始檔（`fcamera.hevc`）和 `/speed` 測速只在停妥排 P 檔時提供。小檔（`qcamera.ts`）行駛中也可讀取。
+- 開關只管錄好的影片，不管即時畫面。原始檔（`fcamera.hevc`）和 `/speed` 測速在 0.9.36 之前只在停妥排 P 檔時提供。小檔（`qcamera.ts`）行駛中也可讀取。
 - 即時原始畫質 `/road` 讀取 `narrowRoadEncodeData`，不重新編碼。`encoderd` 在有人讀取時就會開始錄影，所以一定要先由 `loggerd` 讀取。車端只在小畫面有影像時才讀，影像停 1.5 秒就停止。改這個訊息的名稱或錄影啟動順序前，請先通知 CommaLive。
 - 車端是較舊的版本時，開關顯示「請先更新 CommaLive」，不能開啟。
 - 只讀取訊息和錄影檔，不發布訊息、不送 CAN、不寫 Params。

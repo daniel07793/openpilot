@@ -26,7 +26,7 @@ OFFROAD = Path("/data/params/d/IsOffroad")
 OWNER = b"CommaLive Box v1\n"
 # The owner wants vehicle GPS offered to paired boxes by default. The route stays opt-in. Recordings and trips share their own permit file.
 DEFAULT_OPTIONS = "--gps"
-DIGEST = "c50912be5df950cc90ac2cd52fb1765490f58feb911a365c8b609cd5ab41cee5"
+DIGEST = "a77ebbfd639d3026faae61033f4ef7b3c40447e4af2d505d6fff8c1235d7e0be"
 WATCH = {
   "6b23834c7f4139bf53823e98c3c42ba377f9f2f4ffcd68fc45c1a43a8b409796": "0.9.5",
   "24ac27d6cdcff5e2cff897ff5b14012cc63f0e2643360298ff46e0c514c408a1": "0.9.12",
@@ -36,8 +36,9 @@ WATCH = {
   "5b71be32275d4407c5f7d89e24229f88b43b0168d1d1285ed537bdf0059e8b4b": "0.9.22",
   "a06514b23520304267281b7dd4b08e54748f74e79ded1faa67c7dbba2af7525a": "0.9.23",
   "5754a68487dde92b77e3f47ef28aa6aed1e08e90680b6d31a67395a25456cf84": "0.9.29",
+  "51aca40522da89348ca9f1a981bc7ec6f729c23ea075f6e71a24cb37e420f71b": "0.9.36",
 }
-# 0.9.13 to 0.9.17 share a supervisor, and 0.9.14 to 0.9.17 the pairing helper. 0.9.20 to 0.9.29 kept the 0.9.17 telemetry.
+# 0.9.13 to 0.9.17 share a supervisor, and 0.9.14 to 0.9.17 the pairing helper. 0.9.20 to 0.9.36 kept the 0.9.17 telemetry.
 TELEMETRY = {
   "136805b18d4a314dbc0aa9f0e0fe9f112495082774ff65daad71dbb3e0cef332": "0.9.14",
   "14e1c89e5d4119903fe76965dfbb19dd3cf27ae18a8c8f4930046e02c90540c3": "0.9.15",
@@ -57,6 +58,7 @@ HELPERS = {
   "0.9.22": ("36701bc9d3e02ea077b752fdb9adc314431b54246e9fa52dde457387ab18f4c0", PYSRP),
   "0.9.23": ("36701bc9d3e02ea077b752fdb9adc314431b54246e9fa52dde457387ab18f4c0", PYSRP),
   "0.9.29": ("36701bc9d3e02ea077b752fdb9adc314431b54246e9fa52dde457387ab18f4c0", PYSRP),
+  "0.9.36": ("36701bc9d3e02ea077b752fdb9adc314431b54246e9fa52dde457387ab18f4c0", PYSRP),
 }
 NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
